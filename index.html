@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="用前后错落的图片，布置属于你的微缩场景。">
+<title>盒里有景 · 2.5D 场景工坊</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="art.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="mark" aria-hidden="true">▱</span><div><strong>盒里有景</strong><small>DIORAMA STUDIO</small></div></div>
+  <button id="export" class="primary"><span aria-hidden="true">↓</span> 下载 PNG</button>
+</header>
+<main>
+  <section class="studio" aria-label="场景工作台">
+    <div class="stage">
+      <div class="stage-header"><div><p>2.5D 场景工坊</p><h1 id="scene-name">林间一隅</h1></div><span id="count" class="count"></span></div>
+      <canvas id="scene" width="720" height="640" tabindex="0" aria-label="场景预览。拖动当前层素材移动位置，拖动选框四角缩放，拖动空白旋转视角。选中素材后可用方向键微调。"></canvas>
+      <div class="stage-footer">
+        <p>拖当前层图片移动 · 拖角点缩放 · 拖空白转动盒子</p>
+        <div class="segmented" aria-label="视角">
+          <button data-view="front" aria-pressed="false">正视</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <aside aria-label="场景编辑">
+    <section class="panel">
+      <div class="section-head"><h2>外框</h2></div>
+      <div class="frame-controls">
+        <label>材质 <select id="material">
+          <option value="paper">纸质</option><option value="clay">黏土</option>
+          <option value="metal">金属</option><option value="plush">毛绒</option>
+          <option value="resin">树脂</option><option value="fabric">布料</option>
+        </select></label>
+        <label>颜色 <input type="color" id="frame-color" value="#000000"></label>
+      </div>
+      <div class="frame-size">
+        <label for="frame-width">长</label><input id="frame-width" type="range" min="280" max="660" value="482"><output for="frame-width">482</output>
+        <label for="frame-height">宽</label><input id="frame-height" type="range" min="220" max="560" value="420"><output for="frame-height">420</output>
+        <label for="frame-depth">厚度</label><input id="frame-depth" type="range" min="30" max="260" value="144"><output for="frame-depth">144</output>
+      </div>
+      <button id="stickers" aria-pressed="false">外框贴纸</button>
+    </section>
+    <section class="panel">
+      <div class="section-head"><div><h2>场景层级</h2><p>从盒口到盒底</p></div><button id="add-layer" title="最多五层">＋ 添加层</button></div>
+      <div id="layers" class="layers"></div>
+      <div class="layer-tools"><button id="near" aria-label="前移当前层">靠前</button><button id="far" aria-label="后移当前层">靠后</button><button id="delete-layer">删除当前层</button></div>
+    </section>
+    <section class="panel contents">
+      <div class="section-head"><div><h2 id="pieces-heading">层内素材</h2><p id="active-layer"></p></div></div>
+      <button id="upload" class="upload"><b aria-hidden="true">＋</b> <span id="upload-label">导入图片</span> <small>支持多选</small></button>
+      <input id="files" type="file" accept="image/*" multiple hidden>
+      <div id="sticker-library" class="sticker-library" aria-label="内置贴纸" hidden></div>
+      <div id="pieces" class="pieces"></div>
+      <div id="settings" hidden>
+        <div class="scale" id="piece-scale"><label for="scale">大小</label><input id="scale" type="range" min="15" max="250" value="100"><output id="scale-value" for="scale">100%</output></div>
+        <input id="replacement" type="file" accept="image/*" hidden>
+        <button id="replace-piece" class="text-button">替换素材</button>
+        <button id="delete-piece" class="text-button">移除所选图片</button>
+      </div>
+    </section>
+    <div class="scene-actions"><button id="blank">新建空盒</button><button id="example">载入示例</button></div>
+  </aside>
+</main>
+<div id="status" role="status"></div>
+</body>
+</html>
