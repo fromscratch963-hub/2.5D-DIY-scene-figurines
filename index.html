@@ -4,100 +4,190 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="用前后错落的图片，布置属于你的微缩场景。">
-<title>盒里有景 · 2.5D 场景工坊</title>
-<link rel="stylesheet" href="style.css">
+<title>夹心饼干盒 · 2.5D 场景工坊</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="assets/coin-favicon.svg?v=2">
+<link rel="stylesheet" href="style.css?v=projection-action-label">
 <script defer src="art.js"></script>
-<script defer src="app.js"></script>
+<script defer src="app.js?v=projection-action-label"></script>
 </head>
 <body>
 <header class="bar">
-  <div class="brand"><span class="mark" aria-hidden="true">▱</span><div><strong>盒里有景</strong><small>DIORAMA STUDIO</small></div></div>
-  <div class="edit-actions" role="group" aria-label="编辑操作">
-    <button id="undo" title="撤销 (⌘/Ctrl + Z)" aria-keyshortcuts="Meta+Z Control+Z" disabled>撤销</button>
-    <button id="redo" title="重做 (⌘/Ctrl + Shift + Z 或 Ctrl + Y)" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" disabled>重做</button>
-    <button id="export" class="primary"><span aria-hidden="true">↓</span> 下载 PNG</button>
-  </div>
+  <h1 class="brand" aria-label="夹心饼干盒">
+    <span class="brand-word" aria-hidden="true">
+      <span class="brand-letter" data-glyph="0">
+        <span class="brand-seams">
+          <i style="left:2.45%;top:89.04%"></i>
+          <i style="left:55.55%;top:10.70%"></i>
+          <i style="left:10.85%;top:30.26%"></i>
+          <i style="left:86.85%;top:24.43%"></i>
+          <i style="left:3.45%;top:55.04%"></i>
+          <i style="left:94.45%;top:49.13%"></i>
+          <i style="left:16.65%;top:37.91%"></i>
+          <i style="left:30.25%;top:32.70%"></i>
+          <i style="left:61.35%;top:48.78%"></i>
+          <i style="left:81.15%;top:36.09%"></i>
+        </span>
+      </span>
+      <span class="brand-letter" data-glyph="1">
+        <span class="brand-seams">
+          <i style="left:5.50%;top:78.87%"></i>
+          <i style="left:24.30%;top:51.74%"></i>
+          <i style="left:30.10%;top:67.30%"></i>
+          <i style="left:95.50%;top:63.39%"></i>
+          <i style="left:49.10%;top:38.96%"></i>
+          <i style="left:66.00%;top:18.26%"></i>
+          <i style="left:61.50%;top:50.43%"></i>
+          <i style="left:90.70%;top:32.35%"></i>
+        </span>
+      </span>
+      <span class="brand-letter" data-glyph="2">
+        <span class="brand-seams">
+          <i style="left:54.55%;top:28.35%"></i>
+          <i style="left:57.95%;top:12.43%"></i>
+          <i style="left:29.25%;top:90.61%"></i>
+          <i style="left:89.15%;top:15.04%"></i>
+          <i style="left:60.25%;top:52.78%"></i>
+          <i style="left:69.85%;top:34.96%"></i>
+          <i style="left:12.45%;top:88.52%"></i>
+          <i style="left:41.85%;top:70.43%"></i>
+          <i style="left:1.45%;top:45.74%"></i>
+          <i style="left:27.45%;top:14.61%"></i>
+          <i style="left:29.05%;top:41.65%"></i>
+          <i style="left:41.05%;top:26.17%"></i>
+          <i style="left:14.35%;top:81.48%"></i>
+          <i style="left:25.25%;top:39.91%"></i>
+        </span>
+      </span>
+      <span class="brand-letter" data-glyph="3">
+        <span class="brand-seams">
+          <i style="left:41.65%;top:89.74%"></i>
+          <i style="left:84.25%;top:19.48%"></i>
+        </span>
+      </span>
+      <span class="brand-letter" data-glyph="4">
+        <span class="brand-seams">
+          <i style="left:29.50%;top:83.74%"></i>
+          <i style="left:36.20%;top:65.83%"></i>
+          <i style="left:46.30%;top:83.74%"></i>
+          <i style="left:52.50%;top:65.83%"></i>
+          <i style="left:62.70%;top:83.74%"></i>
+          <i style="left:69.90%;top:65.83%"></i>
+          <i style="left:34.50%;top:53.13%"></i>
+          <i style="left:64.30%;top:43.13%"></i>
+          <i style="left:34.20%;top:31.13%"></i>
+          <i style="left:52.80%;top:20.96%"></i>
+          <i style="left:4.20%;top:87.57%"></i>
+          <i style="left:82.10%;top:62.00%"></i>
+          <i style="left:23.00%;top:56.87%"></i>
+          <i style="left:76.30%;top:39.39%"></i>
+          <i style="left:0.80%;top:43.83%"></i>
+          <i style="left:95.00%;top:34.70%"></i>
+        </span>
+      </span>
+    </span>
+  </h1>
 </header>
 <main id="workspace">
   <section class="studio" aria-label="场景工作台">
     <div class="stage">
-      <div class="stage-header"><div><p>2.5D 场景工坊</p><h1 id="scene-name">纸盒剧场</h1></div><span id="count" class="count"></span></div>
-      <canvas id="scene" width="720" height="640" tabindex="0" aria-label="场景预览。拖动当前层素材沿底板左右移动，拖动选框四角缩放，拖动空白旋转视角。选中素材后可用左右方向键微调。"></canvas>
+      <div class="stage-header">
+        <div class="edit-actions" role="group" aria-label="编辑操作">
+          <button id="undo" title="撤销 (⌘/Ctrl + Z)" aria-keyshortcuts="Meta+Z Control+Z" disabled>撤销</button>
+          <button id="redo" title="恢复 (⌘/Ctrl + Shift + Z 或 Ctrl + Y)" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" disabled>恢复</button>
+          <button id="export" class="primary"><span aria-hidden="true">↓</span> 下载 PNG</button>
+        </div>
+      </div>
+      <canvas id="scene" aria-describedby="stage-hint" width="720" height="640" tabindex="0" aria-label="场景预览。拖动当前层素材沿底板左右移动，拖动选框四角缩放，拖动空白旋转视角。选中素材后可用左右方向键微调。"></canvas>
       <div class="stage-footer">
-        <p id="stage-hint">拖素材左右移动 · 拖角点缩放 · 拖空白旋转</p>
-        <div class="segmented" aria-label="视角">
-          <button data-view="front" aria-pressed="false">正视</button>
+        <p id="stage-hint" hidden>拖素材左右移动 · 拖角点缩放 · 拖空白旋转</p>
+        <div class="preview-zoom">
+          <label for="preview-zoom">缩放</label>
+          <input id="preview-zoom" type="range" min="50" max="200" value="100" step="5">
+          <output id="preview-zoom-value" for="preview-zoom">100%</output>
+        </div>
+        <div class="view-actions" role="group" aria-label="视图与投影">
+          <button data-view="front" aria-pressed="false">正视图</button>
+          <button id="perspective" title="切换透视投影">透视投影</button>
         </div>
       </div>
     </div>
   </section>
-  <aside aria-label="场景编辑">
-    <div class="segmented mode-switch" role="group" aria-label="场景模式">
-      <button data-mode="base" aria-pressed="false">底板</button>
-      <button data-mode="frame" aria-pressed="true">外框</button>
+  <aside class="editor-sidebar" aria-label="场景编辑">
+    <div class="segmented editor-tabs" role="tablist" aria-label="编辑分组">
+      <button id="structure-tab" role="tab" aria-controls="structure-tools" aria-selected="true">样式</button>
+      <button id="layers-tab" role="tab" aria-controls="layer-tools" aria-selected="false" tabindex="-1">素材</button>
+      <button id="lighting-tab" role="tab" aria-controls="lighting-tools" aria-selected="false" tabindex="-1">场景</button>
     </div>
-    <section class="panel" id="base-panel">
-      <div class="section-head"><div><h2>底板</h2><p id="base-name"></p></div></div>
-      <div id="base-library" class="base-library" role="group" aria-label="底板预设"></div>
-      <div class="base-actions">
-        <label>材质 <select id="base-material"></select></label>
-        <label>形状 <select id="base-shape"><option value="oval">椭圆</option><option value="rounded">圆角矩形</option></select></label>
-        <button id="upload-base">上传底板图案</button>
-        <button id="remove-base-art" hidden>恢复预设图案</button>
-        <input id="base-file" type="file" accept="image/*" hidden>
+    <div id="structure-tools" role="tabpanel" aria-labelledby="structure-tab">
+      <div class="segmented mode-switch" role="group" aria-label="场景模式">
+        <button data-mode="base" aria-pressed="false">底板</button>
+        <button data-mode="frame" aria-pressed="true">外框</button>
       </div>
-      <div class="base-size">
-        <label for="base-width">宽度</label><input id="base-width" type="range" min="240" max="660" value="500"><output for="base-width">500</output>
-        <label for="base-depth">进深</label><input id="base-depth" type="range" min="130" max="450" value="320"><output for="base-depth">320</output>
-        <label for="base-thickness">厚度</label><input id="base-thickness" type="range" min="4" max="40" value="12"><output for="base-thickness">12</output>
-      </div>
-    </section>
-    <section class="panel" id="frame-panel" hidden>
-      <div class="section-head"><h2>外框设置</h2></div>
-      <div class="base-actions">
-        <label>材质 <select id="frame-material"></select></label>
-        <label>颜色 <input type="color" id="frame-color" value="#caac83"></label>
-      </div>
-      <div class="base-size">
-        <label for="frame-width">宽度</label><input id="frame-width" type="range" min="280" max="660" value="482"><output for="frame-width">482</output>
-        <label for="frame-height">高度</label><input id="frame-height" type="range" min="220" max="560" value="420"><output for="frame-height">420</output>
-        <label for="frame-depth">进深</label><input id="frame-depth" type="range" min="30" max="260" value="144"><output for="frame-depth">144</output>
-      </div>
-      <button id="edit-stickers" aria-pressed="false" aria-controls="sticker-library">外框贴纸</button>
-      <button id="upload-stickers" hidden>上传贴纸</button>
-      <div id="sticker-library" class="base-library sticker-library" role="group" aria-label="内置贴纸" hidden></div>
-      <div id="paper-asset-stickers" class="base-library sticker-library" role="group" aria-label="纸盒剧场贴纸" hidden></div>
-    </section>
-    <section class="panel">
-      <div class="section-head"><div><h2>光影</h2><p id="light-direction-hint">方向以场景为准，0° 在上方，90° 在右方。</p></div></div>
+      <section class="panel" id="base-panel">
+        <div class="section-head"><div><h2>底板</h2><p id="base-name"></p></div></div>
+        <div id="base-library" class="base-library" role="group" aria-label="底板预设"></div>
+        <div class="base-actions">
+          <label>材质 <select id="base-material"></select></label>
+          <label>形状 <select id="base-shape"><option value="oval">椭圆</option><option value="rounded">圆角矩形</option></select></label>
+          <button id="upload-base">上传底板图案</button>
+          <button id="remove-base-art" hidden>恢复预设图案</button>
+          <input id="base-file" type="file" accept="image/*" hidden>
+        </div>
+        <div class="base-size">
+          <label for="base-width">宽度</label><input id="base-width" type="range" min="240" max="660" value="500"><span class="range-value" data-unit=""><input type="number" aria-label="宽度" value="500"></span>
+          <label for="base-depth">进深</label><input id="base-depth" type="range" min="130" max="450" value="320"><span class="range-value" data-unit=""><input type="number" aria-label="进深" value="320"></span>
+          <label for="base-thickness">厚度</label><input id="base-thickness" type="range" min="4" max="40" value="12"><span class="range-value" data-unit=""><input type="number" aria-label="厚度" value="12"></span>
+        </div>
+      </section>
+      <section class="panel" id="frame-panel" hidden>
+        <div class="section-head"><h2>外框设置</h2></div>
+        <div class="base-actions">
+          <label>材质 <select id="frame-material"></select></label>
+          <label>颜色 <input type="color" id="frame-color" value="#caac83"></label>
+        </div>
+        <div class="base-size">
+          <label for="frame-width">宽度</label><input id="frame-width" type="range" min="280" max="660" value="482"><span class="range-value" data-unit=""><input type="number" aria-label="宽度" value="482"></span>
+          <label for="frame-height">高度</label><input id="frame-height" type="range" min="220" max="560" value="420"><span class="range-value" data-unit=""><input type="number" aria-label="高度" value="420"></span>
+          <label for="frame-depth">进深</label><input id="frame-depth" type="range" min="30" max="260" value="144"><span class="range-value" data-unit=""><input type="number" aria-label="进深" value="144"></span>
+        </div>
+        <button id="edit-stickers" aria-pressed="false" aria-controls="sticker-library">外框贴纸</button>
+        <button id="upload-stickers" hidden>上传贴纸</button>
+        <div id="sticker-library" class="base-library sticker-library" role="group" aria-label="内置贴纸" hidden></div>
+        <div id="paper-asset-stickers" class="base-library sticker-library" role="group" aria-label="纸盒剧场贴纸" hidden></div>
+      </section>
+    </div>
+    <section class="panel" id="lighting-tools" role="tabpanel" aria-labelledby="lighting-tab" hidden>
+      <div class="section-head"><div><h2>场景</h2><p id="light-direction-hint">方向以场景为准，0° 在上方，90° 在右方。</p></div></div>
       <div class="base-size light-controls">
-        <label for="light-direction">来光方向</label><input id="light-direction" type="range" min="0" max="359" value="315" aria-describedby="light-direction-hint"><output for="light-direction">315°</output>
-        <label for="light-tilt">倾斜角</label><input id="light-tilt" type="range" min="0" max="65" value="32" title="0° 正对图层，角度越大，投影偏移越远"><output for="light-tilt">32°</output>
-        <label for="light-strength">阴影强度</label><input id="light-strength" type="range" min="0" max="70" value="44"><output for="light-strength">44%</output>
+        <label for="light-direction">来光方向</label><input id="light-direction" type="range" min="0" max="359" value="315" aria-describedby="light-direction-hint"><span class="range-value" data-unit="°"><input type="number" aria-label="来光方向（度）" value="315"></span>
+        <label for="light-tilt">倾斜角</label><input id="light-tilt" type="range" min="0" max="65" value="32" title="0° 正对图层，角度越大，投影偏移越远"><span class="range-value" data-unit="°"><input type="number" aria-label="倾斜角（度）" value="32"></span>
+        <label for="light-strength">阴影强度</label><input id="light-strength" type="range" min="0" max="70" value="44"><span class="range-value" data-unit="%"><input type="number" aria-label="阴影强度（百分比）" value="44"></span>
       </div>
     </section>
-    <section class="panel">
-      <div class="section-head"><div><h2>场景层级</h2><p id="layer-hint">从前到后立在底板上</p></div><button id="add-layer" title="最多五层">＋ 添加层</button></div>
-      <div id="layers" class="layers"></div>
-      <div class="layer-tools"><button id="near" aria-label="前移当前层">靠前</button><button id="far" aria-label="后移当前层">靠后</button><button id="delete-layer">删除当前层</button></div>
-    </section>
-    <section class="panel contents">
-      <div class="section-head"><div><h2 id="pieces-heading">层内素材</h2><p id="active-layer"></p></div></div>
-      <button id="upload" class="upload"><b aria-hidden="true">＋</b> <span id="upload-label">导入图片</span> <small>支持多选</small></button>
-      <input id="files" type="file" accept="image/*" multiple hidden>
-      <details id="paper-asset-library" class="asset-library">
-        <summary>内置素材 · 纸盒剧场</summary>
-        <div id="paper-asset-grid" class="base-library" role="group" aria-label="纸盒剧场素材"></div>
-      </details>
-      <div id="pieces" class="pieces"></div>
-      <div id="settings" hidden>
-        <div class="scale" id="piece-scale"><label for="scale">大小</label><input id="scale" type="range" min="15" max="250" value="100"><output id="scale-value" for="scale">100%</output></div>
-        <input id="replacement" type="file" accept="image/*" hidden>
-        <button id="replace-piece" class="text-button">替换素材</button>
-        <button id="delete-piece" class="text-button" title="删除所选项 (Delete 或 Backspace)" aria-keyshortcuts="Delete Backspace">删除所选素材</button>
-      </div>
-    </section>
-    <div class="scene-actions"><button id="blank">新建场景</button><button id="example">载入示例</button><button id="paper-box">使用纸盒底稿</button></div>
+    <div id="layer-tools" role="tabpanel" aria-labelledby="layers-tab" hidden>
+      <section class="panel">
+        <div class="section-head"><div><h2>场景层级</h2><p id="layer-hint">从前到后立在底板上</p></div><button id="add-layer" title="最多五层">＋ 添加层</button></div>
+        <div id="layers" class="layers"></div>
+        <div class="layer-tools"><button id="near" aria-label="前移当前层">靠前</button><button id="far" aria-label="后移当前层">靠后</button><button id="delete-layer">删除当前层</button></div>
+      </section>
+      <section class="panel contents">
+        <div class="section-head"><div><h2 id="pieces-heading">层内素材</h2><p id="active-layer"></p></div></div>
+        <button id="upload" class="upload"><b aria-hidden="true">＋</b> <span id="upload-label">导入图片</span> <small>支持多选</small></button>
+        <input id="files" type="file" accept="image/*" multiple hidden>
+        <details id="paper-asset-library" class="asset-library">
+          <summary>内置素材 · 纸盒剧场</summary>
+          <div id="paper-asset-grid" class="base-library" role="group" aria-label="纸盒剧场素材"></div>
+        </details>
+        <div id="pieces" class="pieces"></div>
+        <div id="settings" hidden>
+          <div class="scale" id="piece-scale"><label for="scale">大小</label><input id="scale" type="range" min="15" max="250" value="100"><span class="range-value" data-unit="%"><input type="number" aria-label="大小（百分比）" value="100"></span></div>
+          <input id="replacement" type="file" accept="image/*" hidden>
+          <button id="replace-piece" class="text-button">替换素材</button>
+          <button id="delete-piece" class="text-button" title="删除所选项 (Delete 或 Backspace)" aria-keyshortcuts="Delete Backspace">删除所选素材</button>
+        </div>
+      </section>
+    </div>
+    <div class="scene-actions"><button id="blank">清空</button><button id="example">载入示例</button></div>
   </aside>
 </main>
 <div id="status" role="status"></div>

@@ -1,0 +1,30 @@
+<svg width="96" height="96" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<mask id="mask0_29_67" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="15" y="15" width="75" height="76">
+<path d="M67 15L77 25C94 40 94 64 78 80C63 95 40 94 25 79L15 69L67 15Z" fill="white"/>
+</mask>
+<g mask="url(#mask0_29_67)">
+<path d="M58.2673 -30.9341L-30.91 49.3616L44.0326 132.594L133.21 52.2981L58.2673 -30.9341Z" fill="url(#pattern0_29_67)"/>
+</g>
+<path d="M67.307 16L76.7891 25.6354C92.9087 40.0884 92.9087 63.2133 77.7373 78.6299C63.5141 93.083 41.7053 92.1195 27.4821 77.6664L18 68.031L67.307 16Z" stroke-width="4.5" stroke-linejoin="round" stroke="#534626"/>
+<path d="M43 79C62.8823 79 79 62.8823 79 43C79 23.1177 62.8823 7 43 7C23.1177 7 7 23.1177 7 43C7 62.8823 23.1177 79 43 79Z" fill="#FFF0C5" stroke-width="4.5" stroke-linejoin="round" stroke="#534626"/>
+<path d="M42 13C42 33.925 22.3279 44 12 44C22.3279 44 42.0037 55.2404 42.0037 75.4904C42.3101 54.2364 61.7537 44 72 44C61.6721 44 42 33.925 42 13Z" fill="white"/>
+<path d="M42.0037 75.4904C42.3101 54.2364 61.7537 44 72 44C61.6721 44 42 33.925 42 13C42 33.925 22.3279 44 12 44C22.3279 44 42.0037 55.2404 42.0037 75.4904ZM42.0037 75.4904C42.0012 75.6596 42 75.8294 42 76" stroke-width="4" stroke="#534626"/>
+<path d="M48.5 31C47.5 39.5 37 49 29 50.5C24.2 45.7 16.5934 44.6162 16.5934 44.6162C20.9643 44.6162 42.0395 30.4328 41.9983 17.3213C41.9948 17.2131 41.9931 17.106 41.9931 17C41.9963 17.107 41.998 17.2141 41.9983 17.3213C42.127 21.2959 44.606 26.7166 48.5 31Z" fill="#FFF0C5" stroke-width="2" stroke="#534626"/>
+<path d="M25 40L33 49" stroke-width="2" stroke="#534626"/>
+<path d="M30 36L38 45" stroke-width="2" stroke="#534626"/>
+<path d="M36 32L44 41" stroke-width="2" stroke="#534626"/>
+<path d="M40 26L48 35" stroke-width="2" stroke="#534626"/>
+<defs>
+<pattern id="pattern0_29_67" patternUnits="userSpaceOnUse" patternTransform="matrix(5.94516 -5.35304 5.35304 5.94516 -30.91 49.3616)" preserveAspectRatio="none" viewBox="0 0 8 8" width="1" height="1">
+<g id="pattern0_29_67_inner">
+<g clip-path="url(#clip0_29_67)">
+<path d="M8 0H0V8H8V0Z" fill="#FFF0C5"/>
+<path d="M2 0V8Z" fill="black"/>
+<path d="M2 0V8" fill="none" stroke-width="2.4" stroke="#534626"/>
+</g>
+</g>
+</pattern><clipPath id="clip0_29_67">
+<rect width="8" height="8" fill="white"/>
+</clipPath>
+</defs>
+</svg>

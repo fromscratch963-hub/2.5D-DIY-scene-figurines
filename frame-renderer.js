@@ -318,15 +318,18 @@ export function createSceneRenderer() {
   let printKey;
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2200);
   const basis = new THREE.Matrix4();
+  const perspectiveWarp = new THREE.Matrix4();
+  const viewWarp = new THREE.Matrix4();
   const right = new THREE.Vector3();
   const up = new THREE.Vector3();
   const back = new THREE.Vector3();
   const occluders = new Map();
   let geometryKey = "";
 
-  function updateOccluders(layers, frame, rim) {
+  function updateOccluders(layers, frame, rim, projection) {
     const w = frame.width - rim * 2;
     const h = frame.height - rim * 2;
+    const { cosYaw, sinYaw, cosPitch, sinPitch, perspectiveStrength } = projection;
     const active = new Set();
     for (const layer of layers) {
       active.add(layer.key);
@@ -343,7 +346,14 @@ export function createSceneRenderer() {
       }
       const { mask, map, plane } = entry;
       const pieces = layer.pieces;
-      const changed = mask.width !== w || mask.height !== h || pieces.length !== entry.pieces?.length ||
+      // Back-project the front opening onto this layer. Artwork clipped from the
+      // 2D preview must not punch through the frame in the depth pass.
+      const openingScale = 1 + layer.z * perspectiveStrength;
+      const openingX = -layer.z * sinYaw / cosYaw + w * (1 - openingScale) / 2;
+      const openingY = layer.z * sinPitch / (cosYaw * cosPitch) + h * (1 - openingScale) / 2;
+      const changed = mask.width !== w || mask.height !== h ||
+        openingX !== entry.openingX || openingY !== entry.openingY || openingScale !== entry.openingScale ||
+        pieces.length !== entry.pieces?.length ||
         pieces.some(({ art, x, y, width, height }, i) => {
           const previous = entry.pieces[i];
           return art !== previous.art || x !== previous.x || y !== previous.y ||
@@ -354,9 +364,17 @@ export function createSceneRenderer() {
         if (mask.height !== h) mask.height = h;
         const ctx = mask.getContext("2d");
         ctx.clearRect(0, 0, w, h);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(openingX, openingY, w * openingScale, h * openingScale);
+        ctx.clip();
         for (const { art, x, y, width, height } of pieces) {
           ctx.drawImage(art, w / 2 + x, h / 2 + y, width, height);
         }
+        ctx.restore();
+        entry.openingX = openingX;
+        entry.openingY = openingY;
+        entry.openingScale = openingScale;
         entry.pieces = pieces;
         map.needsUpdate = true;
       }
@@ -374,7 +392,7 @@ export function createSceneRenderer() {
   }
 
   function renderPass(pass, width, height, projection) {
-    const { scale, centerX, centerY, cosYaw, sinYaw, cosPitch, sinPitch } = projection;
+    const { scale, centerX, centerY, cosYaw, sinYaw, cosPitch, sinPitch, perspectiveStrength } = projection;
     // Match the editor's orthographic basis and top-left screen origin.
     right.set(cosYaw, 0, -sinYaw);
     up.set(-sinYaw * sinPitch, cosPitch, -cosYaw * sinPitch);
@@ -386,6 +404,15 @@ export function createSceneRenderer() {
     camera.top = centerY / scale;
     camera.bottom = (centerY - height) / scale;
     camera.updateProjectionMatrix();
+    if (perspectiveStrength) {
+      // World z is the negative of the editor's depth coordinate.
+      perspectiveWarp.identity();
+      perspectiveWarp.elements[11] = -perspectiveStrength;
+      camera.updateMatrixWorld();
+      viewWarp.copy(camera.matrixWorldInverse).multiply(perspectiveWarp).multiply(camera.matrixWorld);
+      camera.projectionMatrix.multiply(viewWarp);
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    }
     const canvas = renderer.domElement;
     if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false);
     renderer.render(pass, camera);
@@ -415,7 +442,7 @@ export function createSceneRenderer() {
   }
 
   return {
-    drawFrame(width, height, projection, frame, rim, layers, ray) {
+    drawFrame(width, height, projection, frame, rim, layers, ray, drawBacking) {
       if (renderer.getContext().isContextLost()) return null;
       const nextKey = [frame.width, frame.height, frame.depth, frame.material].join("/");
       if (nextKey !== geometryKey) {
@@ -431,7 +458,18 @@ export function createSceneRenderer() {
         resinMaterial.color.set(frame.color);
       }
       key.position.set(-ray.x, ray.y, 1).multiplyScalar(700);
-      updateOccluders(layers, frame, rim);
+      const hasArtwork = layers.some(layer => layer.pieces.length);
+      updateOccluders(hasArtwork ? layers : [], frame, rim, projection);
+      if (hasArtwork) {
+        // The depth-only masks can reveal art but cannot supply its color.
+        // Copy an intact frame before reusing the WebGL canvas for the depth pass.
+        for (const { plane } of occluders.values()) plane.visible = false;
+        try {
+          drawBacking(renderPass(scene, width, height, projection));
+        } finally {
+          for (const { plane } of occluders.values()) plane.visible = true;
+        }
+      }
       return renderPass(scene, width, height, projection);
     },
 

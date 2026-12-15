@@ -12,7 +12,7 @@ const defaultBase = { ...presets[0], width: 500, depth: 320, thickness: 12, mate
 const paperTile = paperTexture();
 let base = { ...defaultBase };
 const views = {
-  base: { angled: { yaw: .15, pitch: .42 }, front: { yaw: 0, pitch: .19 }, min: .12, max: .78 },
+  base: { angled: { yaw: .10, pitch: .48 }, front: { yaw: 0, pitch: .19 }, min: .12, max: .78 },
   frame: { angled: { yaw: .18, pitch: .10 }, front: { yaw: 0, pitch: 0 }, min: -.5, max: .5 }
 };
 const frameColors = { paper: "#caac83", resin: "#ef6069" };
@@ -140,16 +140,26 @@ function notify(message) {
   statusTimer = setTimeout(() => { $("status").textContent = ""; }, 2700);
 }
 
+let previewZoom = 1;
+let perspective = false;
+
 function projection(width, height, exporting = false) {
   if (!exporting && gesture?.camera) return gesture.camera;
   const cosYaw = Math.cos(view.yaw);
   const sinYaw = Math.sin(view.yaw);
   const cosPitch = Math.cos(view.pitch);
   const sinPitch = Math.sin(view.pitch);
-  const project = (x, y, z) => [
-    cosYaw * x + sinYaw * z,
-    sinYaw * sinPitch * x + cosPitch * y - cosYaw * sinPitch * z
-  ];
+  // Keep artwork planes parallel to the image plane, with depth converging
+  // to a single vanishing point. Each layer can still use a Canvas transform.
+  const perspectiveStrength = perspective ? 1 / Math.max(600, (mode === "base" ? base.depth : frame.depth) * 2.2) : 0;
+  const depthFactor = z => 1 / (1 + z * perspectiveStrength);
+  const project = (x, y, z) => {
+    const factor = depthFactor(z);
+    return [
+      (cosYaw * x + sinYaw * z) * factor,
+      (sinYaw * sinPitch * x + cosPitch * y - cosYaw * sinPitch * z) * factor
+    ];
+  };
   const bounds = [];
   if (mode === "frame") {
     for (const z of [0, frame.depth]) {
@@ -181,18 +191,27 @@ function projection(width, height, exporting = false) {
   const right = Math.max(...xs);
   const top = Math.min(...ys);
   const bottom = Math.max(...ys);
-  const scale = Math.min(width / (right - left + 82), height / (bottom - top + 80));
+  const scale = Math.min(width / (right - left + 82), height / (bottom - top + 80)) * (exporting ? 1 : previewZoom);
   const centerX = width / 2 - (left + right) * scale / 2;
   const centerY = height / 2 - (top + bottom) * scale / 2;
-  const matrix = z => [
-    scale * cosYaw, scale * sinYaw * sinPitch, 0, scale * cosPitch,
-    centerX + scale * sinYaw * z, centerY - scale * cosYaw * sinPitch * z
-  ];
+  const matrix = z => {
+    const layerScale = scale * depthFactor(z);
+    return [
+      layerScale * cosYaw, layerScale * sinYaw * sinPitch, 0, layerScale * cosPitch,
+      centerX + layerScale * sinYaw * z, centerY - layerScale * cosYaw * sinPitch * z
+    ];
+  };
   return {
-    scale, matrix, centerX, centerY, cosYaw, sinYaw, cosPitch, sinPitch,
-    ground(y = 0) {
-      return [scale * cosYaw, scale * sinYaw * sinPitch, scale * sinYaw,
-        -scale * cosYaw * sinPitch, centerX, centerY + scale * cosPitch * y];
+    scale, matrix, centerX, centerY, cosYaw, sinYaw, cosPitch, sinPitch, perspectiveStrength,
+    ground(y = 0, x = 0, z = 0) {
+      const factor = depthFactor(z);
+      const [px, py] = project(x, y, z);
+      const groundScale = scale * factor;
+      const a = groundScale * cosYaw;
+      const b = groundScale * sinYaw * sinPitch;
+      const c = groundScale * (sinYaw - px * perspectiveStrength);
+      const d = groundScale * (-cosYaw * sinPitch - py * perspectiveStrength);
+      return [a, b, c, d, centerX + px * scale - a * x - c * z, centerY + py * scale - b * x - d * z];
     },
     point(x, y, z) {
       const [px, py] = project(x, y, z);
@@ -266,6 +285,32 @@ function boardOutline(target) {
   else target.roundRect(-width / 2, -depth / 2, width, depth, Math.min(width, depth) * .16);
 }
 
+function projectedBoardOutline(target, camera, height) {
+  if (!camera.perspectiveStrength) {
+    target.save();
+    target.transform(...camera.ground(height));
+    boardOutline(target);
+    target.restore();
+    return;
+  }
+  const halfWidth = base.width / 2;
+  const halfDepth = base.depth / 2;
+  const oval = base.shape === "oval";
+  const radius = Math.min(base.width, base.depth) * .16;
+  for (let quadrant = 0; quadrant < cornerSigns.length; quadrant++) {
+    const [sx, sz] = cornerSigns[quadrant];
+    for (let step = 0; step <= 12; step++) {
+      const angle = Math.PI / 2 * (quadrant + 2 + step / 12);
+      const x = oval ? halfWidth * Math.cos(angle) : sx * (halfWidth - radius) + radius * Math.cos(angle);
+      const z = oval ? halfDepth * Math.sin(angle) : sz * (halfDepth - radius) + radius * Math.sin(angle);
+      const point = camera.point(x, height, z);
+      if (quadrant || step) target.lineTo(...point);
+      else target.moveTo(...point);
+    }
+  }
+  target.closePath();
+}
+
 function baseThickness() {
   return base.material === "paper" ? paperBaseThickness : base.thickness;
 }
@@ -294,10 +339,7 @@ function drawBase(target, pixelWidth, pixelHeight, camera, ray) {
   // Fill the stacked outlines once so translucent sides have even opacity.
   target.beginPath();
   for (let y = thickness; y >= 0; y--) {
-    target.save();
-    target.transform(...camera.ground(y));
-    boardOutline(target);
-    target.restore();
+    projectedBoardOutline(target, camera, y);
   }
   target.save();
   target.globalAlpha = finish.sideOpacity;
@@ -306,9 +348,9 @@ function drawBase(target, pixelWidth, pixelHeight, camera, ray) {
   target.restore();
 
   target.save();
-  target.transform(...camera.ground());
   target.beginPath();
-  boardOutline(target);
+  projectedBoardOutline(target, camera, 0);
+  target.transform(...camera.ground());
   target.save();
   target.globalAlpha = finish.opacity;
   target.fillStyle = base.color;
@@ -388,10 +430,19 @@ function drawFrame(target, width, height, camera, ray) {
   target.restore();
 
   const frameLayers = projectedLayers();
-  const image = sceneRenderer?.drawFrame(width, height, camera, frame, rim, frameLayers, ray);
+  const image = sceneRenderer?.drawFrame(width, height, camera, frame, rim, frameLayers, ray,
+    backing => target.drawImage(backing, 0, 0));
   if (image) {
-    drawFrameLayers(target, camera, frameLayers, mouth, ray);
-    target.drawImage(image, 0, 0);
+    if (frameLayers.some(layer => layer.pieces.length)) {
+      drawFrameLayers(target, camera, frameLayers, mouth, ray);
+      target.save();
+      polygon(target, mouth);
+      target.clip();
+      target.drawImage(image, 0, 0);
+      target.restore();
+    } else {
+      target.drawImage(image, 0, 0);
+    }
     return;
   }
 
@@ -442,8 +493,12 @@ function drawFrame(target, width, height, camera, ray) {
     const next = (index + 1) % 4;
     paintFrame([mouth[index], mouth[next], rear[next], rear[index]], -.20, -finish.shadow, index, "inside");
   };
-  if (Math.abs(view.yaw) > .001) innerFace(view.yaw > 0 ? 3 : 1);
-  if (Math.abs(view.pitch) > .001) innerFace(view.pitch > 0 ? 2 : 0);
+  if (camera.perspectiveStrength) {
+    for (let index = 0; index < 4; index++) innerFace(index);
+  } else {
+    if (Math.abs(view.yaw) > .001) innerFace(view.yaw > 0 ? 3 : 1);
+    if (Math.abs(view.pitch) > .001) innerFace(view.pitch > 0 ? 2 : 0);
+  }
 
   target.restore();
   drawFrameLayers(target, camera, frameLayers, mouth, ray);
@@ -572,7 +627,7 @@ function drawFrameLayers(target, camera, frameLayers, mouth, ray) {
 
 function loadSceneRenderer() {
   if (!sceneRendererLoad) {
-    sceneRendererLoad = import("./frame-renderer.js").then(({ createSceneRenderer }) => {
+    sceneRendererLoad = import("./frame-renderer.js?v=projection-toggle").then(({ createSceneRenderer }) => {
       sceneRenderer = createSceneRenderer();
     }).catch(error => {
       notify("WebGL 不可用，正在使用兼容预览");
@@ -614,21 +669,19 @@ function drawGroundedScene(target, width, height, camera, ray) {
   drawBase(target, width, height, camera, ray);
   for (const layer of layers) {
     const z = layerDepth(layer);
-    target.save();
-    target.transform(...camera.ground());
     for (const piece of layer.pieces) {
       const [w] = dimensions(piece);
       const contact = target.createRadialGradient(0, 0, .18, 0, 0, 1);
       contact.addColorStop(0, "#25382d70");
       contact.addColorStop(1, "#25382d00");
       target.save();
+      target.transform(...camera.ground(0, piece.x, z));
       target.translate(piece.x, z);
       target.scale(Math.min(w * .5, 95), 12);
       target.fillStyle = contact;
       target.fillRect(-1, -1, 2, 2);
       target.restore();
     }
-    target.restore();
   }
   const renderLayers = projectedLayers();
   for (let index = renderLayers.length - 1; index >= 0; index--) {
@@ -762,8 +815,6 @@ function choose(layer, piece = null) {
 
 function refresh() {
   const index = layers.indexOf(active);
-  $("scene-name").textContent = sceneTitle;
-  $("count").textContent = `${layers.length} / 5 层`;
   const editingStickers = active === stickerLayer;
   $("sticker-library").hidden = !editingStickers;
   $("upload-stickers").hidden = !editingStickers;
@@ -806,8 +857,7 @@ function refresh() {
   $("replace-piece").hidden = Boolean(selected?.surround);
   $("delete-piece").textContent = editingStickers ? "删除所选贴纸" : "删除所选素材";
   if (selected) {
-    $("scale").value = Math.round(placement(selected).scale * 100);
-    $("scale-value").value = `${$("scale").value}%`;
+    syncScale();
   }
   refreshView();
   render();
@@ -864,7 +914,7 @@ function reset(scene, confirmChanges = true) {
   delete modeViews.frame;
   layers = [{ name: "前景", pieces: [], position: .07 }, { name: "远景", pieces: [], position: .99 }];
   sceneTitle = "我的场景";
-  if (scene !== "blank") {
+  if (scene === "example") {
     mode = "frame";
     sceneTitle = "纸盒剧场";
     Object.assign(frame, { width: 660, height: 244, depth: 84, color: "#252524" });
@@ -875,15 +925,13 @@ function reset(scene, confirmChanges = true) {
       { name: "黑卡背板", art: paperBacking, width: 608, height: 192, scale: 1, x: 0,
         frame: { x: 0, y: 0, scale: 1 } }
     ] });
-    if (scene === "example") {
-      putPaperSticker(paperPages[0]);
-      $("workspace").inert = true;
+    putPaperSticker(paperPages[0]);
+    $("workspace").inert = true;
+    updateHistoryButtons();
+    exampleLoad = addExampleCutouts(layers.slice(0, 3), sceneVersion).finally(() => {
+      $("workspace").inert = false;
       updateHistoryButtons();
-      exampleLoad = addExampleCutouts(layers.slice(0, 3), sceneVersion).finally(() => {
-        $("workspace").inert = false;
-        updateHistoryButtons();
-      });
-    }
+    });
   }
   view = { ...views[mode].angled };
   gesture = null;
@@ -1110,7 +1158,7 @@ function movePiece(piece, x, y) {
 
 function syncScale() {
   $("scale").value = Math.round(placement(selected).scale * 100);
-  $("scale-value").value = `${$("scale").value}%`;
+  syncRangeControl($("scale"));
 }
 
 function coordinates(event) {
@@ -1168,6 +1216,7 @@ function editPlacement(piece, action, drag = null) {
 
 canvas.addEventListener("pointerdown", event => {
   if (event.button !== 0 || gesture) return;
+  canvas.classList.add("is-pointer-focused");
   canvas.focus({ preventScroll: true });
   canvas.setPointerCapture(event.pointerId);
   const position = coordinates(event);
@@ -1228,7 +1277,10 @@ canvas.addEventListener("lostpointercapture", () => {
   gesture = null;
   render();
 });
+canvas.addEventListener("blur", () => canvas.classList.remove("is-pointer-focused"));
+
 canvas.addEventListener("keydown", event => {
+  canvas.classList.remove("is-pointer-focused");
   const offsets = { ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1] };
   const direction = offsets[event.key];
   if (!direction) return;
@@ -1310,7 +1362,7 @@ function refreshBase() {
     } else {
       input.value = base[key];
     }
-    input.nextElementSibling.value = input.value;
+    syncRangeControl(input);
   });
   baseButtons.forEach((button, index) => {
     button.setAttribute("aria-pressed", String(!base.art && base.name === presets[index].name));
@@ -1438,6 +1490,15 @@ function removeSelected() {
 }
 
 $("delete-piece").onclick = removeSelected;
+$("perspective").onclick = () => {
+  perspective = !perspective;
+  const button = $("perspective");
+  button.classList.toggle("is-perspective", perspective);
+  button.textContent = perspective ? "平行投影" : "透视投影";
+  button.title = `切换${button.textContent}`;
+  gesture = null;
+  render();
+};
 for (const button of document.querySelectorAll("[data-view]")) {
   button.onclick = () => {
     const { angled, front } = views[mode];
@@ -1471,7 +1532,7 @@ function refreshLight() {
   for (const key of lightInputs) {
     const input = $(`light-${key}`);
     input.value = light[key];
-    input.nextElementSibling.value = `${light[key]}${key === "strength" ? "%" : "°"}`;
+    syncRangeControl(input);
   }
 }
 
@@ -1503,7 +1564,7 @@ function refreshFrame() {
   for (const key of frameInputs) {
     const input = $(`frame-${key}`);
     input.value = frame[key];
-    input.nextElementSibling.value = input.value;
+    syncRangeControl(input);
   }
 }
 
@@ -1560,7 +1621,6 @@ for (const template of builtInStickers()) {
 const paperBacking = paperDioramaBacking();
 const paperAssets = [...paperDioramaCutouts, ...paperPages,
   { name: "黑卡背板", art: paperBacking, width: 608, height: 192 }];
-$("paper-box").onclick = () => reset("paper-box");
 
 function paperAssetUrl(asset) {
   return `assets/paper-diorama/${asset.id}.png`;
@@ -1686,6 +1746,58 @@ for (const button of document.querySelectorAll("[data-mode]")) {
   };
 }
 
+$("preview-zoom").addEventListener("input", event => {
+  const zoom = event.currentTarget.valueAsNumber;
+  previewZoom = zoom / 100;
+  syncRangeControl(event.currentTarget);
+  gesture = null;
+  render();
+});
+
+function syncRangeControl(range) {
+  const min = Number(range.min);
+  const max = Number(range.max);
+  const progress = max > min ? (range.valueAsNumber - min) / (max - min) : 1;
+  range.style.setProperty("--range-progress", progress);
+
+  const display = range.nextElementSibling;
+  const number = display.querySelector("input[type=number]");
+  if (number) {
+    number.min = range.min;
+    number.max = range.max;
+    number.step = range.step || "1";
+    number.disabled = range.disabled;
+    number.value = range.value;
+  } else {
+    display.value = `${range.value}%`;
+  }
+}
+
+for (const range of document.querySelectorAll('input[type="range"]')) {
+  syncRangeControl(range);
+  const number = range.nextElementSibling.querySelector("input[type=number]");
+  if (!number) continue;
+
+  number.addEventListener("blur", () => {
+    const previous = range.value;
+    if (!range.disabled && Number.isFinite(number.valueAsNumber)) {
+      // The native range clamps and rounds to the current bounds and step.
+      range.valueAsNumber = number.valueAsNumber;
+      if (range.value !== previous) {
+        range.dispatchEvent(new Event("input", { bubbles: true }));
+        range.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+    syncRangeControl(range);
+  });
+  number.addEventListener("keydown", event => {
+    if (event.isComposing || !["Enter", "Escape"].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === "Escape") syncRangeControl(range);
+    number.blur();
+  });
+}
+
 function resizeCanvas() {
   const ratio = Math.min(devicePixelRatio || 1, 2);
   const width = Math.round(canvas.clientWidth * ratio);
@@ -1701,3 +1813,115 @@ resizeCanvas();
 new ResizeObserver(resizeCanvas).observe(canvas);
 reset("example", false);
 void loadSceneRenderer();
+
+const editorTabs = [...document.querySelectorAll(".editor-tabs [role=tab]")];
+
+function selectEditorTab(activeTab) {
+  for (const tab of editorTabs) {
+    const selected = tab === activeTab;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    $(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+}
+
+editorTabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => selectEditorTab(tab));
+  tab.addEventListener("keydown", event => {
+    let nextIndex;
+    switch (event.key) {
+      case "ArrowLeft":
+        nextIndex = (index - 1 + editorTabs.length) % editorTabs.length;
+        break;
+      case "ArrowRight":
+        nextIndex = (index + 1) % editorTabs.length;
+        break;
+      case "Home":
+        nextIndex = 0;
+        break;
+      case "End":
+        nextIndex = editorTabs.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const nextTab = editorTabs[nextIndex];
+    selectEditorTab(nextTab);
+    nextTab.focus();
+  });
+});
+
+const brandWord = document.querySelector(".brand-word");
+const brandLetters = [...brandWord.children];
+const svgNamespace = "http://www.w3.org/2000/svg";
+function titleSvgElement(name, attributes) {
+  const element = document.createElementNS(svgNamespace, name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  return element;
+}
+
+for (const letter of brandLetters) {
+  const glyph = `assets/title-glyphs.svg?v=syaoran#glyph-${letter.dataset.glyph}`;
+  const sides = document.createElementNS(svgNamespace, "svg");
+  const face = document.createElementNS(svgNamespace, "svg");
+  for (const svg of [sides, face]) svg.setAttribute("viewBox", "0 0 1000 1150");
+  sides.classList.add("brand-side");
+  face.classList.add("brand-face");
+
+  // Overlap filled slices to form one continuous side surface.
+  const rear = document.createElementNS(svgNamespace, "use");
+  rear.setAttribute("href", glyph);
+  rear.style.setProperty("--slice", 1);
+  rear.classList.add("brand-outline");
+  sides.append(rear);
+
+  const maskId = `brand-side-mask-${letter.dataset.glyph}`;
+  const patternId = `brand-side-hatch-${letter.dataset.glyph}`;
+  const mask = titleSvgElement("mask", {
+    id: maskId, maskUnits: "userSpaceOnUse", "mask-type": "alpha",
+    x: -250, y: -250, width: 1500, height: 1650
+  });
+  const sliceCount = 24;
+  for (let i = 0; i <= sliceCount; i++) {
+    const slice = document.createElementNS(svgNamespace, "use");
+    slice.setAttribute("href", glyph);
+    slice.style.setProperty("--slice", i / sliceCount);
+    sides.append(slice);
+    mask.append(slice.cloneNode());
+  }
+  const pattern = titleSvgElement("pattern", {
+    id: patternId, patternUnits: "userSpaceOnUse", width: 70, height: 70,
+    patternTransform: "rotate(-45)"
+  });
+  pattern.append(titleSvgElement("path", {
+    class: "brand-hatch-line", d: "M35 0V70"
+  }));
+  const defs = document.createElementNS(svgNamespace, "defs");
+  defs.append(mask, pattern);
+  sides.append(defs, titleSvgElement("rect", {
+    x: -250, y: -250, width: 1500, height: 1650,
+    fill: `url(#${patternId})`, mask: `url(#${maskId})`
+  }));
+  const front = document.createElementNS(svgNamespace, "use");
+  front.setAttribute("href", glyph);
+  front.classList.add("brand-outline");
+  face.append(front);
+  letter.prepend(sides);
+  letter.append(face);
+}
+
+brandWord.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch") return;
+  for (const letter of brandLetters) {
+    const { left, width } = letter.getBoundingClientRect();
+    const distance = Math.abs(event.clientX - left - width / 2);
+    const proximity = Math.max(0, 1 - distance / (width * 1.8));
+    const lift = .18 * (1 - Math.cos(Math.PI * proximity)) / 2;
+    letter.style.setProperty("--letter-lift", lift);
+  }
+});
+
+brandWord.addEventListener("pointerleave", () => {
+  for (const letter of brandLetters) letter.style.removeProperty("--letter-lift");
+});
