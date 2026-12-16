@@ -444,7 +444,7 @@ export function createSceneRenderer() {
   return {
     drawFrame(width, height, projection, frame, rim, layers, ray, drawBacking) {
       if (renderer.getContext().isContextLost()) return null;
-      const nextKey = [frame.width, frame.height, frame.depth, frame.material].join("/");
+      const nextKey = [frame.width, frame.height, frame.depth, rim, frame.material].join("/");
       if (nextKey !== geometryKey) {
         mesh.geometry.dispose();
         mesh.geometry = frameGeometry(frame, rim);

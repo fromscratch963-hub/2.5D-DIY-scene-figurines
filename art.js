@@ -175,19 +175,7 @@ function paperDioramaBacking() {
   });
 }
 
-function paperDioramaPages() {
-  const heading = makeArt(720, 100, ctx => {
-    ctx.fillStyle = "#8d9a83";
-    ctx.fillRect(0, 0, 720, 100);
-    ctx.fillStyle = "#292a26";
-    ctx.fillRect(0, 59, 720, 41);
-    ctx.font = "600 32px Georgia, serif";
-    ctx.fillText("DEPARTING THE ISLE.", 26, 45);
-    ctx.font = "16px Georgia, serif";
-    ctx.fillStyle = "#e7e8d8";
-    ctx.fillText("A VOYAGE OF LOVE, COURAGE, AND RETURN", 28, 85);
-    paperGrain(ctx, 720, 100, 41);
-  });
+function paperDioramaNotes() {
   const notes = makeArt(680, 380, ctx => {
     ctx.fillStyle = "#8e9e87";
     ctx.fillRect(0, 0, 680, 380);
@@ -219,6 +207,5 @@ function paperDioramaPages() {
     });
     paperGrain(ctx, 680, 380, 132);
   });
-  return [{ name: "书页标题条", art: heading, width: 584, height: 81, sticker: true },
-    { name: "鼠尾草绿手记页", art: notes, width: 330, height: 184 }];
+  return { name: "鼠尾草绿手记页", art: notes, width: 330, height: 184 };
 }

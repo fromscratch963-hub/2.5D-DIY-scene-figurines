@@ -3,10 +3,7 @@
 const $ = id => document.getElementById(id);
 const canvas = $("scene");
 const ctx = canvas.getContext("2d");
-const paperPages = paperDioramaPages();
 const presets = basePresets();
-presets.push({ name: "鼠尾草手记", shape: "rounded", color: "#8e9e87", edge: "#bcc6af",
-  texture: paperPages[1].art });
 const paperBaseThickness = 1;
 const defaultBase = { ...presets[0], width: 500, depth: 320, thickness: 12, material: "acrylic" };
 const paperTile = paperTexture();
@@ -16,11 +13,10 @@ const views = {
   frame: { angled: { yaw: .18, pitch: .10 }, front: { yaw: 0, pitch: 0 }, min: -.5, max: .5 }
 };
 const frameColors = { paper: "#caac83", resin: "#ef6069" };
-const defaultFrame = { width: 482, height: 420, depth: 144, material: "paper", color: frameColors.paper };
+const defaultFrame = { width: 482, height: 420, depth: 144, rim: 26, material: "paper", color: frameColors.paper };
 let customFrameColors = { ...frameColors };
 let sceneRenderer;
 let sceneRendererLoad;
-const rim = 26;
 let frame = { ...defaultFrame };
 let mode = "base";
 const modeViews = {};
@@ -105,6 +101,7 @@ function restoreHistory(from, to) {
   refreshLight();
   updateHistoryButtons();
   refreshMode();
+  if (mode === "frame" && selected?.sticker) selectEditorTab($("structure-tab"));
 }
 
 $("undo").onclick = () => restoreHistory(undoStack, redoStack);
@@ -115,16 +112,16 @@ for (const event of ["change", "focusout"]) {
   });
 }
 document.addEventListener("keydown", event => {
-  if (event.defaultPrevented || event.isComposing || $("workspace").inert ||
+  if (event.defaultPrevented || event.isComposing || $("workspace").inert || $("confirm-dialog").open ||
       event.target.closest?.('textarea, [contenteditable], input:not([type="range"]):not([type="color"]):not([type="file"])')) return;
   const key = event.key.toLowerCase();
   if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === "z" || key === "y")) {
     event.preventDefault();
     const redo = key === "y" || event.shiftKey;
-    restoreHistory(redo ? redoStack : undoStack, redo ? undoStack : redoStack);
+    $(redo ? "redo" : "undo").click();
   } else if (!event.metaKey && !event.ctrlKey && !event.altKey &&
       (key === "backspace" || key === "delete")) {
-    if (event.target.closest?.("#layers .row[aria-pressed=true]") && layers.length > 2) {
+    if (event.target.closest?.("#layers .row[aria-pressed=true]") && !$("delete-layer").disabled) {
       event.preventDefault();
       $("delete-layer").click();
     } else if (selected) {
@@ -138,6 +135,26 @@ function notify(message) {
   $("status").textContent = message;
   clearTimeout(statusTimer);
   statusTimer = setTimeout(() => { $("status").textContent = ""; }, 2700);
+}
+
+function confirmAction(message, label) {
+  const dialog = $("confirm-dialog");
+  if (dialog.open) return Promise.resolve(false);
+  $("confirm-message").textContent = message;
+  $("confirm-action").textContent = label;
+  dialog.returnValue = "cancel";
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
+    dialog.showModal();
+  });
+}
+
+function visiblePieces(layer) {
+  return mode === "base" ? layer.pieces.filter(piece => !piece.frameOnly) : layer.pieces;
+}
+
+function visibleLayers() {
+  return mode === "base" ? layers.filter(layer => !layer.exampleBacking || visiblePieces(layer).length) : layers;
 }
 
 let previewZoom = 1;
@@ -175,8 +192,8 @@ function projection(width, height, exporting = false) {
   } else {
     bounds.push(...[-1, 1].flatMap(x => [-1, 1].flatMap(z =>
       [0, baseThickness()].map(y => project(x * base.width / 2, y, z * base.depth / 2)))));
-    for (const layer of layers) {
-      for (const piece of layer.pieces) {
+    for (const layer of visibleLayers()) {
+      for (const piece of visiblePieces(layer)) {
         const [w, h] = dimensions(piece);
         const y = pieceY(piece);
         for (const dx of [-1, 1]) {
@@ -256,7 +273,10 @@ function placement(piece) {
 }
 
 function dimensions(piece) {
-  if (piece.surround) return [frame.width + 24, frame.height + 24];
+  if (piece.surround) {
+    const scale = piece.scale ?? 1;
+    return [(frame.width + 24) * scale, (frame.height + 24) * scale];
+  }
   const scale = piece.sticker ? piece.scale : placement(piece).scale;
   return [piece.width * scale, piece.height * scale];
 }
@@ -410,8 +430,8 @@ function drawFrame(target, width, height, camera, ray) {
   const { scale, point, matrix } = camera;
   const edgeX = frame.width / 2;
   const edgeY = frame.height / 2;
-  const openingX = edgeX - rim;
-  const openingY = edgeY - rim;
+  const openingX = edgeX - frame.rim;
+  const openingY = edgeY - frame.rim;
   const { depth } = frame;
   const outside = rectangle(edgeX, edgeY, 0, point);
   const back = rectangle(edgeX, edgeY, depth, point);
@@ -430,7 +450,7 @@ function drawFrame(target, width, height, camera, ray) {
   target.restore();
 
   const frameLayers = projectedLayers();
-  const image = sceneRenderer?.drawFrame(width, height, camera, frame, rim, frameLayers, ray,
+  const image = sceneRenderer?.drawFrame(width, height, camera, frame, frame.rim, frameLayers, ray,
     backing => target.drawImage(backing, 0, 0));
   if (image) {
     if (frameLayers.some(layer => layer.pieces.length)) {
@@ -519,10 +539,10 @@ function drawFrame(target, width, height, camera, ray) {
 }
 
 function projectedLayers() {
-  return layers.map(layer => ({
+  return visibleLayers().map(layer => ({
     key: layer,
     z: layerDepth(layer),
-    pieces: layer.pieces.map(piece => {
+    pieces: visiblePieces(layer).map(piece => {
       const { x } = placement(piece);
       const y = pieceY(piece);
       const [width, height] = dimensions(piece);
@@ -608,8 +628,8 @@ function drawLitLayer(target, allLayers, index, scale, ray) {
 }
 
 function drawFrameLayers(target, camera, frameLayers, mouth, ray) {
-  const openingW = frame.width - rim * 2;
-  const openingH = frame.height - rim * 2;
+  const openingW = frame.width - frame.rim * 2;
+  const openingH = frame.height - frame.rim * 2;
   target.save();
   polygon(target, mouth);
   target.clip();
@@ -627,7 +647,7 @@ function drawFrameLayers(target, camera, frameLayers, mouth, ray) {
 
 function loadSceneRenderer() {
   if (!sceneRendererLoad) {
-    sceneRendererLoad = import("./frame-renderer.js?v=projection-toggle").then(({ createSceneRenderer }) => {
+    sceneRendererLoad = import("./frame-renderer.js?v=frame-rim").then(({ createSceneRenderer }) => {
       sceneRenderer = createSceneRenderer();
     }).catch(error => {
       notify("WebGL 不可用，正在使用兼容预览");
@@ -651,7 +671,7 @@ function draw(target, width, height, exporting = false) {
     drawFrame(target, width, height, camera, ray);
     drawStickers(target, camera);
   } else drawGroundedScene(target, width, height, camera, ray);
-  if (selected && !selected.surround && !exporting) drawSelection(target, camera);
+  if (selected && !exporting) drawSelection(target, camera);
 }
 
 function drawStickers(target, camera) {
@@ -667,9 +687,9 @@ function drawStickers(target, camera) {
 
 function drawGroundedScene(target, width, height, camera, ray) {
   drawBase(target, width, height, camera, ray);
-  for (const layer of layers) {
+  for (const layer of visibleLayers()) {
     const z = layerDepth(layer);
-    for (const piece of layer.pieces) {
+    for (const piece of visiblePieces(layer)) {
       const [w] = dimensions(piece);
       const contact = target.createRadialGradient(0, 0, .18, 0, 0, 1);
       contact.addColorStop(0, "#25382d70");
@@ -703,8 +723,8 @@ function selectionCorners(camera) {
 function drawFrameOverflow(target, camera, pixel) {
   const { x, y } = framePlacement(selected);
   const [w, h] = dimensions(selected);
-  const openingX = frame.width / 2 - rim;
-  const openingY = frame.height / 2 - rim;
+  const openingX = frame.width / 2 - frame.rim;
+  const openingY = frame.height / 2 - frame.rim;
   const z = layerDepth(active);
 
   if (Math.abs(x) + w / 2 > openingX || Math.abs(y) + h / 2 > openingY) {
@@ -810,36 +830,42 @@ function choose(layer, piece = null) {
   active = layer;
   if (layer !== stickerLayer) lastSceneLayer = layer;
   selected = piece;
+  if (mode === "frame" && layer === stickerLayer && piece) selectEditorTab($("structure-tab"));
   refresh();
 }
 
 function refresh() {
-  const index = layers.indexOf(active);
+  const available = visibleLayers();
+  if (mode === "base") {
+    if (!available.includes(lastSceneLayer)) lastSceneLayer = available[0];
+    if (!available.includes(active)) {
+      active = lastSceneLayer;
+      selected = null;
+    } else if (selected?.frameOnly) selected = null;
+  }
+  const index = available.indexOf(active);
   const editingStickers = active === stickerLayer;
-  $("sticker-library").hidden = !editingStickers;
-  $("upload-stickers").hidden = !editingStickers;
-  $("paper-asset-stickers").hidden = !editingStickers;
   $("paper-asset-library").hidden = editingStickers;
-  $("edit-stickers").setAttribute("aria-pressed", String(editingStickers));
   $("pieces-heading").textContent = editingStickers ? "外框贴纸" : "层内素材";
   $("active-layer").textContent = editingStickers ? "贴纸与外框有重叠即可摆放" : `第 ${index + 1} 层 · ${active.name}`;
   $("upload-label").textContent = editingStickers ? "上传贴纸" : "导入图片";
   $("stage-hint").textContent = editingStickers ? "拖动贴纸，保留与外框重叠 · 拖角点缩放" : mode === "base" ?
     "拖素材左右移动 · 拖角点缩放 · 拖空白旋转" : "拖素材自由摆放 · 拖角点缩放 · 拖空白旋转";
   $("add-layer").disabled = layers.length >= 5;
-  $("delete-layer").disabled = editingStickers || layers.length <= 2;
+  $("delete-layer").disabled = editingStickers || available.length <= 2;
   $("near").disabled = index <= 0;
-  $("far").disabled = index < 0 || index === layers.length - 1;
-  $("layers").replaceChildren(...layers.map((layer, i) => {
+  $("far").disabled = index < 0 || index === available.length - 1;
+  $("layers").replaceChildren(...available.map((layer, i) => {
     const button = row(layer.name, layer === active, () => {
       choose(layer);
       $("layers").children[i].focus();
     });
     button.append(label("row-num", String(i + 1).padStart(2, "0")),
-      label("row-title", layer.name), label("row-meta", `${layer.pieces.length} 张`));
+      label("row-title", layer.name), label("row-meta", `${visiblePieces(layer).length} 张`));
     return button;
   }));
-  $("pieces").replaceChildren(...active.pieces.map((piece, i) => {
+  const pieces = visiblePieces(active);
+  $("pieces").replaceChildren(...pieces.map((piece, i) => {
     const button = row(piece.name, piece === selected, () => {
       choose(active, piece);
       $("pieces").children[i].focus();
@@ -851,11 +877,9 @@ function refresh() {
     button.append(thumb, label("row-title", piece.name));
     return button;
   }));
-  if (!active.pieces.length) $("pieces").append(label("empty", editingStickers ? "还没有贴纸" : "此层还没有图片"));
-  $("settings").hidden = !selected;
-  $("piece-scale").hidden = Boolean(selected?.surround);
-  $("replace-piece").hidden = Boolean(selected?.surround);
-  $("delete-piece").textContent = editingStickers ? "删除所选贴纸" : "删除所选素材";
+  if (!pieces.length) $("pieces").append(label("empty", editingStickers ? "还没有贴纸" : "此层还没有图片"));
+  $("settings").hidden = !selected || editingStickers;
+  $("delete-sticker").hidden = !selected || !editingStickers;
   if (selected) {
     syncScale();
   }
@@ -888,8 +912,9 @@ function addLayer() {
 }
 
 function shiftLayer(offset) {
+  const available = visibleLayers();
   const index = layers.indexOf(active);
-  const next = index + offset;
+  const next = layers.indexOf(available[available.indexOf(active) + offset]);
   if (index < 0 || next < 0 || next >= layers.length) return;
   remember();
   [layers[index].position, layers[next].position] = [layers[next].position, layers[index].position];
@@ -898,9 +923,14 @@ function shiftLayer(offset) {
   refresh();
 }
 
-function reset(scene, confirmChanges = true) {
+async function reset(scene, confirmChanges = true) {
+  if ($("workspace").inert) return;
   const hasContent = base.art || stickerLayer.pieces.length || layers.some(layer => layer.pieces.length);
-  if (confirmChanges && hasContent && !window.confirm("替换当前场景？可先下载当前作品。")) return;
+  const clearing = scene === "blank";
+  if (confirmChanges && hasContent && !await confirmAction(
+    clearing ? "清空当前场景？可先下载当前作品。" : "载入示例并替换当前场景？可先下载当前作品。",
+    clearing ? "清空" : "载入示例"
+  )) return;
   if ($("workspace").inert) return;
   if (confirmChanges) remember();
   sceneVersion++;
@@ -921,11 +951,10 @@ function reset(scene, confirmChanges = true) {
     customFrameColors.paper = frame.color;
     layers.splice(1, 0, { name: "中景", pieces: [], position: .50 });
     layers[2].position = .85;
-    layers.push({ name: "黑卡背板", position: 1, pieces: [
-      { name: "黑卡背板", art: paperBacking, width: 608, height: 192, scale: 1, x: 0,
+    layers.push({ name: "黑卡背板", position: 1, exampleBacking: true, pieces: [
+      { name: "黑卡背板", art: paperBacking, width: 608, height: 192, scale: 1, x: 0, frameOnly: true,
         frame: { x: 0, y: 0, scale: 1 } }
     ] });
-    putPaperSticker(paperPages[0]);
     $("workspace").inert = true;
     updateHistoryButtons();
     exampleLoad = addExampleCutouts(layers.slice(0, 3), sceneVersion).finally(() => {
@@ -1065,7 +1094,7 @@ function stickerAnchor(piece) {
 }
 
 function stickerPlacement(piece) {
-  if (piece.surround) return { x: 0, y: 0, scale: 1 };
+  if (piece.surround) return { x: 0, y: 0, scale: piece.scale ?? 1 };
   return { x: piece.x * frame.width, y: piece.y * frame.height, scale: piece.scale };
 }
 
@@ -1077,8 +1106,8 @@ function storeStickerPosition(piece, x, y) {
 function placeNewSticker(piece, along) {
   const [u, v] = stickerAnchor(piece);
   const [w, h] = dimensions(piece);
-  storeStickerPosition(piece, along * (frame.width - rim) / 2 - u * w,
-    (frame.height - rim) / 2 - v * h);
+  storeStickerPosition(piece, along * (frame.width - frame.rim) / 2 - u * w,
+    (frame.height - frame.rim) / 2 - v * h);
 }
 
 function stickerOverlapsFrame(piece, x, y) {
@@ -1087,8 +1116,8 @@ function stickerOverlapsFrame(piece, x, y) {
   const outerY = frame.height / 2;
   if (Math.abs(x) >= outerX + w / 2 || Math.abs(y) >= outerY + h / 2) return false;
 
-  const innerX = outerX - rim;
-  const innerY = outerY - rim;
+  const innerX = outerX - frame.rim;
+  const innerY = outerY - frame.rim;
   const outerRadius = frameRadius();
   const innerRadius = frame.material === "resin" ? 12 : 2.1;
   const mask = imageMask(piece);
@@ -1140,8 +1169,8 @@ function keepStickerAttached(piece) {
   const [w, h] = dimensions(piece);
   const ax = x + u * w;
   const ay = y + v * h;
-  const rimX = (frame.width - rim) / 2;
-  const rimY = (frame.height - rim) / 2;
+  const rimX = (frame.width - frame.rim) / 2;
+  const rimY = (frame.height - frame.rim) / 2;
   const horizontal = Math.abs(Math.abs(ay) - rimY) <= Math.abs(Math.abs(ax) - rimX);
   const snappedX = horizontal ? clamp(ax, -rimX, rimX) : (ax < 0 ? -rimX : rimX);
   const snappedY = horizontal ? (ay < 0 ? -rimY : rimY) : clamp(ay, -rimY, rimY);
@@ -1195,11 +1224,11 @@ function findPiece(position, camera) {
     const sticker = stickerLayer.pieces.findLast(piece => imageHit(piece, x, y));
     if (sticker) return { piece: sticker, local, z: 0, layer: stickerLayer };
     if (active === stickerLayer) return null;
-    if (Math.abs(x) > frame.width / 2 - rim || Math.abs(y) > frame.height / 2 - rim) return null;
+    if (Math.abs(x) > frame.width / 2 - frame.rim || Math.abs(y) > frame.height / 2 - frame.rim) return null;
   }
   const z = layerDepth(active);
   const local = camera.local(position.x, position.y, z);
-  const piece = active.pieces.findLast(item => imageHit(item, local.x, local.y));
+  const piece = visiblePieces(active).findLast(item => imageHit(item, local.x, local.y));
   return piece ? { piece, local, z, layer: active } : null;
 }
 
@@ -1221,7 +1250,7 @@ canvas.addEventListener("pointerdown", event => {
   canvas.setPointerCapture(event.pointerId);
   const position = coordinates(event);
   const camera = projection(canvas.width, canvas.height);
-  if (selected && !selected.surround) {
+  if (selected) {
     const distances = selectionCorners(camera).map(([x, y]) => Math.hypot(position.x - x, position.y - y));
     const closest = Math.min(...distances);
     if (closest <= 12 * canvas.width / canvas.clientWidth) {
@@ -1280,10 +1309,10 @@ canvas.addEventListener("lostpointercapture", () => {
 canvas.addEventListener("blur", () => canvas.classList.remove("is-pointer-focused"));
 
 canvas.addEventListener("keydown", event => {
-  canvas.classList.remove("is-pointer-focused");
   const offsets = { ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1] };
   const direction = offsets[event.key];
   if (!direction) return;
+  canvas.classList.remove("is-pointer-focused");
   event.preventDefault();
   const [x,y] = direction;
   if (selected) {
@@ -1300,13 +1329,15 @@ canvas.addEventListener("keydown", event => {
 $("add-layer").onclick = addLayer;
 $("near").onclick = () => shiftLayer(-1);
 $("far").onclick = () => shiftLayer(1);
-$("delete-layer").onclick = () => {
-  if (active === stickerLayer || layers.length <= 2) return;
-  if (active.pieces.length && !window.confirm("删除这一层及其中的图片？")) return;
+$("delete-layer").onclick = async () => {
+  const available = visibleLayers();
+  const layer = active;
+  const index = available.indexOf(layer);
+  if (index < 0 || available.length <= 2) return;
+  if (layer.pieces.length && !await confirmAction("删除这一层及其中的图片？", "删除")) return;
   remember();
-  const index = layers.indexOf(active);
-  layers.splice(index, 1);
-  choose(layers[Math.min(index, layers.length - 1)]);
+  layers.splice(layers.indexOf(layer), 1);
+  choose(available[index + 1] ?? available[index - 1]);
 };
 $("blank").onclick = () => reset("blank");
 $("example").onclick = () => reset("example");
@@ -1348,7 +1379,6 @@ let baseUpload = 0;
 function refreshBase() {
   $("base-shape").value = base.shape;
   $("base-material").value = base.material;
-  $("base-name").textContent = base.fileName || base.name;
   $("remove-base-art").hidden = !base.art;
   baseInputs.forEach(key => {
     const input = $(`base-${key}`);
@@ -1462,10 +1492,8 @@ $("replacement").onchange = async event => {
 };
 function resizePiece(piece, scale) {
   if (piece.sticker) {
-    if (!piece.surround) {
-      piece.scale = scale;
-      keepStickerAttached(piece);
-    }
+    piece.scale = scale;
+    keepStickerAttached(piece);
     return;
   }
   const position = placement(piece);
@@ -1484,12 +1512,14 @@ function removeSelected() {
   if (!selected) return;
   const index = active.pieces.indexOf(selected);
   if (index < 0) return;
+  if (selected.sticker && document.activeElement === canvas) canvas.classList.add("is-pointer-focused");
   remember();
   active.pieces.splice(index, 1);
   choose(active);
 }
 
 $("delete-piece").onclick = removeSelected;
+$("delete-sticker").onclick = removeSelected;
 $("perspective").onclick = () => {
   perspective = !perspective;
   const button = $("perspective");
@@ -1546,7 +1576,7 @@ for (const key of lightInputs) {
 }
 refreshLight();
 
-const frameInputs = ["width", "height", "depth"];
+const frameInputs = ["width", "height", "depth", "rim"];
 
 function fitFrameContents() {
   for (const sticker of stickerLayer.pieces) keepStickerAttached(sticker);
@@ -1592,10 +1622,14 @@ $("frame-color").oninput = event => {
   render();
 };
 
-$("edit-stickers").onclick = () => {
-  choose(active === stickerLayer ? lastSceneLayer : stickerLayer);
+$("upload-stickers").onclick = () => $("sticker-files").click();
+$("sticker-files").onchange = event => {
+  const files = Array.from(event.target.files);
+  event.target.value = "";
+  if (!files.length || mode !== "frame") return;
+  choose(stickerLayer);
+  void importFiles(files, stickerLayer);
 };
-$("upload-stickers").onclick = () => $("files").click();
 
 for (const template of builtInStickers()) {
   const button = document.createElement("button");
@@ -1619,7 +1653,7 @@ for (const template of builtInStickers()) {
 }
 
 const paperBacking = paperDioramaBacking();
-const paperAssets = [...paperDioramaCutouts, ...paperPages,
+const paperAssets = [...paperDioramaCutouts, paperDioramaNotes(),
   { name: "黑卡背板", art: paperBacking, width: 608, height: 192 }];
 
 function paperAssetUrl(asset) {
@@ -1635,18 +1669,6 @@ async function loadPaperAsset(asset) {
     asset.width = asset.height * image.naturalWidth / image.naturalHeight;
   }
   return { name: asset.name, art: asset.art, width: asset.width, height: asset.height, scale: 1 };
-}
-
-function putPaperSticker(asset, piece = { ...asset, scale: 1 }) {
-  piece.sticker = true;
-  if (asset === paperPages[0]) {
-    storeStickerPosition(piece, 0, -frame.height / 2 + 3);
-    keepStickerAttached(piece);
-  } else {
-    placeNewSticker(piece, 0);
-  }
-  stickerLayer.pieces.push(piece);
-  return piece;
 }
 
 const examplePositions = [
@@ -1694,7 +1716,9 @@ function paperAssetButton(asset, asSticker) {
       if (version !== sceneVersion) return;
       if (asSticker) {
         remember();
-        putPaperSticker(asset, piece);
+        piece.sticker = true;
+        placeNewSticker(piece, 0);
+        stickerLayer.pieces.push(piece);
         if (mode === "frame") choose(stickerLayer, piece);
         return;
       }
@@ -1702,7 +1726,7 @@ function paperAssetButton(asset, asSticker) {
       remember();
       const offset = (layer.pieces.length % 9 - 4) * 19;
       constrainBasePiece(piece, offset, layer);
-      constrainFramePiece(piece, offset, (frame.height - rim * 2 - piece.height) / 2 - 3);
+      constrainFramePiece(piece, offset, (frame.height - frame.rim * 2 - piece.height) / 2 - 3);
       layer.pieces.push(piece);
       if (active === layer) choose(layer, piece);
       else refresh();
@@ -1715,7 +1739,7 @@ function paperAssetButton(asset, asSticker) {
 
 for (const asset of paperAssets) {
   $("paper-asset-grid").append(paperAssetButton(asset, false));
-  if (asset.sticker) $("paper-asset-stickers").append(paperAssetButton(asset, true));
+  if (asset.sticker) $("sticker-library").append(paperAssetButton(asset, true));
 }
 
 function refreshMode() {
@@ -1745,6 +1769,40 @@ for (const button of document.querySelectorAll("[data-mode]")) {
     refreshMode();
   };
 }
+
+const modeIndicator = document.querySelector(".mode-indicator");
+const modeIndicatorPath = modeIndicator.querySelector("path");
+new ResizeObserver(([entry]) => {
+  const { width, height } = entry.contentRect;
+  if (!width || !height) return;
+
+  const middle = width / 2;
+  const bottom = height - 3;
+  const underline = `M 2 ${bottom} C ${middle * .35} ${bottom + 2} ${middle * .43} ${bottom + 1}
+    ${middle * .56} ${bottom} S ${middle * .83} ${bottom - 4} ${middle - 3} ${bottom - 2}`;
+  modeIndicatorPath.setAttribute("d", underline);
+  const underlineLength = modeIndicatorPath.getTotalLength();
+
+  const left = middle + 9;
+  const right = width - 3;
+  const span = right - left;
+  const startOfOutline = `${underline} C ${middle + 1} ${bottom - 2} ${left - 3} ${bottom - 1} ${left} ${bottom}`;
+  modeIndicatorPath.setAttribute("d", startOfOutline);
+  const travel = modeIndicatorPath.getTotalLength();
+
+  modeIndicatorPath.setAttribute("d", `${startOfOutline}
+    C ${left + span * .19} ${bottom + 3} ${right - 22} ${bottom + 3} ${right - 4} ${bottom}
+    Q ${right} ${bottom - 1} ${right} ${height * .4}
+    Q ${right + 1} 7 ${right - 9} 6
+    C ${right - span * .33} 2 ${left + 12} 0 ${left + 2} 6
+    C ${left - 8} 13 ${left - 4} 21 ${left - 2} 28
+    Q ${left - 1} ${bottom - 1} ${left} ${bottom}`);
+  const pathLength = modeIndicatorPath.getTotalLength();
+  modeIndicator.style.setProperty("--mode-travel", travel);
+  modeIndicator.style.setProperty("--mode-underline", underlineLength);
+  modeIndicator.style.setProperty("--mode-capsule", pathLength - travel);
+  modeIndicator.style.setProperty("--mode-path-length", pathLength);
+}).observe(modeIndicator);
 
 $("preview-zoom").addEventListener("input", event => {
   const zoom = event.currentTarget.valueAsNumber;
@@ -1823,6 +1881,7 @@ function selectEditorTab(activeTab) {
     tab.tabIndex = selected ? 0 : -1;
     $(tab.getAttribute("aria-controls")).hidden = !selected;
   }
+  if (activeTab.id !== "structure-tab" && active === stickerLayer) choose(lastSceneLayer);
 }
 
 editorTabs.forEach((tab, index) => {
