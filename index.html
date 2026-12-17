@@ -6,9 +6,9 @@
 <meta name="description" content="用前后错落的图片，布置属于你的微缩场景。">
 <title>夹心饼干盒 · 2.5D 场景工坊</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/coin-favicon.svg?v=2">
-<link rel="stylesheet" href="style.css?v=sticker-delete-row">
+<link rel="stylesheet" href="style.css?v=round-effect-library">
 <script defer src="art.js?v=sticker-controls"></script>
-<script defer src="app.js?v=sticker-corner-scale"></script>
+<script defer src="app.js?v=history-keeps-view"></script>
 </head>
 <body>
 <header class="bar">
@@ -97,7 +97,7 @@
           <button id="export" class="primary"><span aria-hidden="true">↓</span> 下载 PNG</button>
         </div>
       </div>
-      <canvas id="scene" aria-describedby="stage-hint" width="720" height="640" tabindex="0" aria-label="场景预览。拖动当前层素材沿底板左右移动，拖动选框四角缩放，拖动空白旋转视角。选中素材后可用左右方向键微调。"></canvas>
+      <canvas id="scene" aria-describedby="stage-hint" width="720" height="640" tabindex="0" aria-label="场景预览。点击任意可见素材，拖动素材沿底板左右移动，拖动选框四角缩放，拖动空白旋转视角。选中素材后可用左右方向键微调。"></canvas>
       <div class="stage-footer">
         <p id="stage-hint" hidden>拖素材左右移动 · 拖角点缩放 · 拖空白旋转</p>
         <div class="preview-zoom">
@@ -127,7 +127,7 @@
       <button id="lighting-tab" role="tab" aria-controls="lighting-tools" aria-selected="false" tabindex="-1" aria-label="场景">
         <svg class="tab-drawing tab-hover" aria-hidden="true"><use href="assets/editor-tabs.svg?v=two-scene-drawings#lighting-hover"/></svg>
         <svg class="tab-drawing tab-press" aria-hidden="true"><use href="assets/editor-tabs.svg?v=two-scene-drawings#lighting-press"/></svg>
-        <svg class="tab-label" aria-hidden="true"><use href="assets/editor-tabs.svg#lighting-label"/></svg>
+        <svg class="tab-label" aria-hidden="true"><use href="assets/editor-tabs.svg?v=scene-tab#lighting-label"/></svg>
       </button>
     </div>
     <div id="structure-tools" role="tabpanel" aria-labelledby="structure-tab">
@@ -168,7 +168,7 @@
           <label for="frame-rim">边框粗细</label><input id="frame-rim" type="range" min="8" max="80" value="26"><span class="range-value" data-unit=""><input type="number" aria-label="边框粗细" value="26"></span>
         </div>
         <div class="sticker-section">
-          <details class="sticker-controls" open>
+          <details class="library-disclosure" open>
             <summary aria-label="外框贴纸">
               <svg class="sticker-chevron" viewBox="0 0 14 12" aria-hidden="true"><path d="M3 2.3 Q6.9 3.8 10.8 6.1 Q7 8.7 3.2 9.8 Q2.6 6 3 2.3 Z"/></svg>
               <svg class="sticker-title" aria-hidden="true"><use href="assets/editor-tabs.svg?v=sticker-title#sticker-title"/></svg>
@@ -183,33 +183,44 @@
       </section>
     </div>
     <section class="panel" id="lighting-tools" role="tabpanel" aria-labelledby="lighting-tab" hidden>
-      <div class="section-head"><div><h2>场景</h2><p id="light-direction-hint">方向以场景为准，0° 在上方，90° 在右方。</p></div></div>
+      <div class="section-head"><div><h2>光影</h2><p id="light-direction-hint">方向以场景为准，0° 在上方，90° 在右方。</p></div></div>
       <div class="base-size light-controls">
         <label for="light-direction">来光方向</label><input id="light-direction" type="range" min="0" max="359" value="315" aria-describedby="light-direction-hint"><span class="range-value" data-unit="°"><input type="number" aria-label="来光方向（度）" value="315"></span>
         <label for="light-tilt">倾斜角</label><input id="light-tilt" type="range" min="0" max="65" value="32" title="0° 正对图层，角度越大，投影偏移越远"><span class="range-value" data-unit="°"><input type="number" aria-label="倾斜角（度）" value="32"></span>
         <label for="light-strength">阴影强度</label><input id="light-strength" type="range" min="0" max="70" value="44"><span class="range-value" data-unit="%"><input type="number" aria-label="阴影强度（百分比）" value="44"></span>
       </div>
+      <section class="scene-effects" id="frame-effects" aria-labelledby="effect-heading" hidden>
+        <div class="section-head"><h2 id="effect-heading">特效</h2></div>
+        <div class="base-library effect-library" id="effect-library" role="group" aria-labelledby="effect-heading"></div>
+      </section>
     </section>
     <div id="layer-tools" role="tabpanel" aria-labelledby="layers-tab" hidden>
       <section class="panel">
-        <div class="section-head"><div><h2>场景层级</h2><p id="layer-hint">从前到后立在底板上</p></div><button id="add-layer" title="最多五层">＋ 添加层</button></div>
-        <div id="layers" class="layers"></div>
-        <div class="layer-tools"><button id="near" aria-label="前移当前层">靠前</button><button id="far" aria-label="后移当前层">靠后</button><button id="delete-layer">删除当前层</button></div>
+        <div id="layers" class="layers" role="group" aria-label="图层"></div>
+        <div class="layer-actions">
+          <span class="layer-tip" data-layer-tip="支持多选">
+            <button id="upload" type="button" aria-description="支持多选"><b aria-hidden="true">＋</b> <span id="upload-label">导入图片</span></button>
+          </span>
+          <input id="files" type="file" accept="image/*" multiple hidden>
+          <input id="replacement" type="file" accept="image/*" hidden>
+          <button id="delete-layer" type="button" aria-label="删除所选图层" title="点击删除所选图层，或将图层拖到这里">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 6.8 Q11.5 6.3 20.3 6.6 M9 6.3 L9.4 3.9 Q12 3.3 14.9 3.7 L15.4 6.3 M6.1 7.1 Q6.5 14 7.7 20 Q12.1 20.7 17 19.9 Q18.1 13.4 18.3 7 M10.2 10.2 L10.8 17.1 M14.4 10 L14 17.1"/>
+            </svg>
+          </button>
+        </div>
       </section>
       <section class="panel contents">
-        <div class="section-head"><div><h2 id="pieces-heading">层内素材</h2><p id="active-layer"></p></div></div>
-        <button id="upload" class="upload"><b aria-hidden="true">＋</b> <span id="upload-label">导入图片</span> <small>支持多选</small></button>
-        <input id="files" type="file" accept="image/*" multiple hidden>
-        <details id="paper-asset-library" class="asset-library">
-          <summary>内置素材 · 纸盒剧场</summary>
-          <div id="paper-asset-grid" class="base-library" role="group" aria-label="纸盒剧场素材"></div>
+        <details id="paper-asset-library" class="library-disclosure asset-library" open>
+          <summary aria-label="素材库">
+            <svg class="sticker-chevron" viewBox="0 0 14 12" aria-hidden="true"><path d="M3 2.3 Q6.9 3.8 10.8 6.1 Q7 8.7 3.2 9.8 Q2.6 6 3 2.3 Z"/></svg>
+            <svg class="sticker-title asset-library-title" aria-hidden="true"><use href="assets/editor-tabs.svg?v=asset-library-title#asset-library-title"/></svg>
+          </summary>
+          <div id="asset-themes" class="asset-themes" role="group" aria-label="素材主题"></div>
+          <div id="paper-asset-grid" class="base-library" role="group"></div>
         </details>
-        <div id="pieces" class="pieces"></div>
         <div id="settings" hidden>
           <div class="scale" id="piece-scale"><label for="scale">大小</label><input id="scale" type="range" min="15" max="250" value="100"><span class="range-value" data-unit="%"><input type="number" aria-label="大小（百分比）" value="100"></span></div>
-          <input id="replacement" type="file" accept="image/*" hidden>
-          <button id="replace-piece" class="text-button">替换素材</button>
-          <button id="delete-piece" class="text-button" title="删除所选项 (Delete 或 Backspace)" aria-keyshortcuts="Delete Backspace">删除所选素材</button>
         </div>
       </section>
     </div>

@@ -25,6 +25,10 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 let layers = [];
 let active = layers[0];
 let lastSceneLayer = active;
+let draggedLayer = null;
+let draggedPiece = null;
+const maxSceneLayers = 5;
+const maxLayerImages = 5;
 const stickerLayer = { name: "外框贴纸", pieces: [] };
 let selected = null;
 let view = { ...views.base.angled };
@@ -34,6 +38,13 @@ let exampleLoad;
 let statusTimer;
 let sceneVersion = 0;
 let renderFrame = 0;
+let effectFrame = 0;
+let lastEffectDraw = 0;
+let sceneEffect = "none";
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const effectParticles = Array.from({ length: 76 }, () => ({
+  x: Math.random(), y: Math.random(), size: Math.random(), speed: Math.random(), phase: Math.random() * Math.PI * 2
+}));
 const undoStack = [];
 const redoStack = [];
 let rangeEdit;
@@ -53,7 +64,7 @@ function snapshot() {
     activeIndex: layers.indexOf(active), lastLayerIndex: layers.indexOf(lastSceneLayer),
     selectedIndex: active?.pieces.indexOf(selected) ?? -1,
     base: { ...base }, frame: { ...frame }, colors: { ...customFrameColors },
-    light: { ...light }, mode, sceneTitle, view: { ...view }, modeViews: { ...modeViews }
+    light: { ...light }, sceneEffect, mode, sceneTitle
   };
 }
 
@@ -92,10 +103,10 @@ function restoreHistory(from, to) {
   frame = state.frame;
   customFrameColors = state.colors;
   light = state.light;
+  sceneEffect = state.sceneEffect ?? "none";
+  if (mode !== state.mode) modeViews[mode] = { ...view };
   mode = state.mode;
   sceneTitle = state.sceneTitle;
-  view = state.view;
-  Object.assign(modeViews, { base: state.modeViews.base, frame: state.modeViews.frame });
   refreshBase();
   refreshFrame();
   refreshLight();
@@ -669,9 +680,98 @@ function draw(target, width, height, exporting = false) {
   const ray = lightRay();
   if (mode === "frame") {
     drawFrame(target, width, height, camera, ray);
+    if (sceneEffect !== "none") drawSceneEffect(target, camera);
     drawStickers(target, camera);
   } else drawGroundedScene(target, width, height, camera, ray);
   if (selected && !exporting) drawSelection(target, camera);
+}
+
+function drawSceneEffect(target, camera) {
+  const width = frame.width - frame.rim * 2;
+  const height = frame.height - frame.rim * 2;
+  const time = reducedMotion.matches ? 0 : performance.now() / 1000;
+  target.save();
+  target.transform(...camera.matrix(0));
+  target.beginPath();
+  target.rect(-width / 2, -height / 2, width, height);
+  target.clip();
+  paintEffectParticles(target, sceneEffect, width, height, time);
+  target.restore();
+}
+
+function paintEffectParticles(target, effect, width, height, time, count = effectParticles.length, thumbnail = false) {
+  const wrap = value => value - Math.floor(value);
+  target.lineCap = "round";
+  const snowColor = thumbnail ? "99, 86, 59" : "255, 253, 237";
+  const rainColor = thumbnail ? "58, 96, 119" : "172, 219, 251";
+  const starColor = thumbnail ? "132, 91, 24" : "255, 223, 135";
+
+  for (let i = 0; i < count; i++) {
+    const particle = effectParticles[i];
+    const { x, y, size, speed, phase } = particle;
+    const wobble = Math.sin(time * (1 + speed) + phase);
+    const px = (x - .5) * width;
+    const py = (y - .5) * height;
+    target.beginPath();
+
+    switch (effect) {
+      case "snow": {
+        const fall = wrap(y + time * (.055 + speed * .09));
+        const drift = px + wobble * (3 + size * 9);
+        target.fillStyle = `rgba(${snowColor}, ${.46 + speed * .5})`;
+        target.arc(drift, (fall - .5) * (height + 12), 1.1 + size * 2.3, 0, Math.PI * 2);
+        target.fill();
+        break;
+      }
+      case "foam": {
+        if (i >= 42) break;
+        const rise = wrap(y - time * (.075 + speed * .08));
+        const cx = px + wobble * 5;
+        const cy = (rise - .5) * (height + 24);
+        const radius = 2.5 + size * 8;
+        target.arc(cx, cy, radius, 0, Math.PI * 2);
+        target.fillStyle = thumbnail ? "rgba(78, 119, 123, .13)" : "rgba(178, 231, 240, .19)";
+        target.fill();
+        target.lineWidth = .8 + size * .5;
+        target.strokeStyle = thumbnail ? "#4e777b" : "rgba(225, 253, 255, .83)";
+        target.stroke();
+        target.beginPath();
+        target.arc(cx - radius * .28, cy - radius * .32, radius * .17, 0, Math.PI * 2);
+        target.fillStyle = "#fff9";
+        target.fill();
+        break;
+      }
+      case "rain": {
+        const fall = wrap(y + time * (.71 + speed * .65));
+        const cx = (wrap(x - fall * .09) - .5) * width;
+        const cy = (fall - .5) * (height + 40);
+        target.moveTo(cx + 3 + size * 4, cy - 9 - size * 19);
+        target.lineTo(cx, cy);
+        target.lineWidth = .75 + size;
+        target.strokeStyle = `rgba(${rainColor}, ${.32 + speed * .55})`;
+        target.stroke();
+        break;
+      }
+      case "stardust": {
+        const glow = (wobble + 1) / 2;
+        const cx = px + wobble * 4;
+        const cy = py + Math.cos(time + phase) * 6;
+        const radius = .7 + size * (1 + glow * 2.8);
+        target.fillStyle = `rgba(${starColor}, ${.35 + glow * .65})`;
+        if (size < .72) {
+          target.arc(cx, cy, radius * .65, 0, Math.PI * 2);
+        } else {
+          target.moveTo(cx, cy - radius * 1.7);
+          target.quadraticCurveTo(cx + radius * .28, cy - radius * .25, cx + radius, cy);
+          target.quadraticCurveTo(cx + radius * .28, cy + radius * .25, cx, cy + radius * 1.7);
+          target.quadraticCurveTo(cx - radius * .28, cy + radius * .25, cx - radius, cy);
+          target.quadraticCurveTo(cx - radius * .28, cy - radius * .25, cx, cy - radius * 1.7);
+        }
+        target.fill();
+        break;
+      }
+    }
+  }
 }
 
 function drawStickers(target, camera) {
@@ -791,6 +891,17 @@ function drawSelection(target, camera) {
   }
 }
 
+function animateSceneEffect(now) {
+  effectFrame = 0;
+  if (mode !== "frame" || sceneEffect === "none" || reducedMotion.matches) return;
+  if (now - lastEffectDraw >= 32 && !renderFrame && canvas.width && canvas.height) {
+    lastEffectDraw = now;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    draw(ctx, canvas.width, canvas.height);
+  }
+  effectFrame = requestAnimationFrame(animateSceneEffect);
+}
+
 function render() {
   if (renderFrame) return;
   renderFrame = requestAnimationFrame(() => {
@@ -798,6 +909,9 @@ function render() {
     if (!canvas.width || !canvas.height) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     draw(ctx, canvas.width, canvas.height);
+    if (!effectFrame && mode === "frame" && sceneEffect !== "none" && !reducedMotion.matches) {
+      effectFrame = requestAnimationFrame(animateSceneEffect);
+    }
   });
 }
 
@@ -825,17 +939,17 @@ function label(className, content) {
   return span;
 }
 
-function choose(layer, piece = null) {
+function choose(layer, piece = null, rebuildLayerRows = true) {
   if (active !== layer) gesture = null;
   active = layer;
   if (layer !== stickerLayer) lastSceneLayer = layer;
   selected = piece;
   if (mode === "frame" && layer === stickerLayer && piece) selectEditorTab($("structure-tab"));
-  refresh();
+  refresh(rebuildLayerRows);
 }
 
-function refresh() {
-  const available = visibleLayers();
+function refresh(rebuildLayerRows = true) {
+  const available = [...visibleLayers()].reverse();
   if (mode === "base") {
     if (!available.includes(lastSceneLayer)) lastSceneLayer = available[0];
     if (!available.includes(active)) {
@@ -843,41 +957,20 @@ function refresh() {
       selected = null;
     } else if (selected?.frameOnly) selected = null;
   }
-  const index = available.indexOf(active);
   const editingStickers = active === stickerLayer;
   $("paper-asset-library").hidden = editingStickers;
-  $("pieces-heading").textContent = editingStickers ? "外框贴纸" : "层内素材";
-  $("active-layer").textContent = editingStickers ? "贴纸与外框有重叠即可摆放" : `第 ${index + 1} 层 · ${active.name}`;
-  $("upload-label").textContent = editingStickers ? "上传贴纸" : "导入图片";
+  const replacing = selected && !editingStickers;
+  const upload = $("upload");
+  const uploadTip = replacing ? "选择一张图片替换当前素材" : "支持多选";
+  $("upload-label").textContent = replacing ? "替换素材" : editingStickers ? "上传贴纸" : "导入图片";
+  upload.closest(".layer-tip").dataset.layerTip = uploadTip;
+  upload.setAttribute("aria-description", uploadTip);
+  upload.querySelector("b").textContent = replacing ? "↻" : "＋";
   $("stage-hint").textContent = editingStickers ? "拖动贴纸，保留与外框重叠 · 拖角点缩放" : mode === "base" ?
     "拖素材左右移动 · 拖角点缩放 · 拖空白旋转" : "拖素材自由摆放 · 拖角点缩放 · 拖空白旋转";
-  $("add-layer").disabled = layers.length >= 5;
-  $("delete-layer").disabled = editingStickers || available.length <= 2;
-  $("near").disabled = index <= 0;
-  $("far").disabled = index < 0 || index === available.length - 1;
-  $("layers").replaceChildren(...available.map((layer, i) => {
-    const button = row(layer.name, layer === active, () => {
-      choose(layer);
-      $("layers").children[i].focus();
-    });
-    button.append(label("row-num", String(i + 1).padStart(2, "0")),
-      label("row-title", layer.name), label("row-meta", `${visiblePieces(layer).length} 张`));
-    return button;
-  }));
-  const pieces = visiblePieces(active);
-  $("pieces").replaceChildren(...pieces.map((piece, i) => {
-    const button = row(piece.name, piece === selected, () => {
-      choose(active, piece);
-      $("pieces").children[i].focus();
-    });
-    const thumb = document.createElement("img");
-    thumb.className = "thumb";
-    thumb.src = thumbnail(piece);
-    thumb.alt = "";
-    button.append(thumb, label("row-title", piece.name));
-    return button;
-  }));
-  if (!pieces.length) $("pieces").append(label("empty", editingStickers ? "还没有贴纸" : "此层还没有图片"));
+  syncLayerTrash();
+  if (rebuildLayerRows) $("layers").replaceChildren(...available.map(layerRow));
+  else available.forEach((layer, i) => syncLayerRow($("layers").children[i], layer));
   $("settings").hidden = !selected || editingStickers;
   $("delete-sticker").hidden = !selected || !editingStickers;
   if (selected) {
@@ -900,28 +993,209 @@ function thumbnail(piece) {
   return piece.thumbnail;
 }
 
-function addLayer() {
-  if (layers.length >= 5) return;
+function syncLayerRow(entry, layer) {
+  const isActive = layer === active;
+  entry.querySelector(".row").setAttribute("aria-pressed", String(isActive));
+  const dock = entry.querySelector(".layer-dock");
+  visiblePieces(layer).forEach((piece, index) => {
+    dock.children[index].setAttribute("aria-pressed", String(isActive && piece === selected));
+  });
+}
+
+function layerRow(layer, index) {
+  const entry = document.createElement("div");
+  entry.className = "layer-entry";
+  const header = document.createElement("div");
+  header.className = "layer-header";
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "layer-add";
+  add.textContent = "＋";
+  add.setAttribute("aria-label", `在${layer.name}下方新增图层`);
+  add.onclick = () => addLayer(layer);
+
+  const handle = label("layer-handle", "⠿");
+  handle.draggable = true;
+  handle.setAttribute("aria-hidden", "true");
+  handle.ondragstart = event => {
+    draggedLayer = layer;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", layer.name);
+    event.dataTransfer.setDragImage(header, 30, header.offsetHeight / 2);
+    entry.classList.add("is-dragging");
+  };
+  handle.ondragend = endLayerDrag;
+
+  const button = row(layer.name, layer === active, () => {
+    if (layer !== active || selected) choose(layer, null, false);
+  });
+  const title = label("row-title", layer.name);
+  title.title = "双击修改图层名称";
+  button.append(title);
+  title.ondblclick = () => renameLayer(layer, button, title, add);
+  button.onkeydown = event => {
+    if (event.key !== "F2") return;
+    event.preventDefault();
+    renameLayer(layer, button, title, add);
+  };
+  const dock = document.createElement("div");
+  dock.className = "layer-dock";
+  dock.setAttribute("role", "group");
+  title.id = `layer-name-${index}`;
+  dock.setAttribute("aria-labelledby", title.id);
+  const pieces = visiblePieces(layer);
+  for (const piece of pieces) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "dock-piece layer-tip";
+    item.dataset.layerTip = piece.name;
+    item.setAttribute("aria-label", piece.name);
+    item.onclick = () => choose(layer, piece === selected ? null : piece, false);
+    item.draggable = true;
+    item.ondragstart = event => {
+      draggedPiece = { layer, piece };
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", piece.name);
+      syncLayerTrash();
+    };
+    item.ondragend = endLayerDrag;
+    const thumb = document.createElement("img");
+    thumb.src = thumbnail(piece);
+    thumb.alt = "";
+    thumb.draggable = false;
+    const card = label("dock-card", "");
+    card.append(thumb);
+    item.append(card);
+    dock.append(item);
+  }
+  const surface = document.createElement("div");
+  surface.className = "layer-surface";
+  surface.append(button, dock);
+  const addTip = label("layer-tip", "");
+  addTip.dataset.layerTip = "在下方新增图层";
+  addTip.append(add);
+  const handleTip = label("layer-tip layer-handle-tip", "");
+  handleTip.dataset.layerTip = "拖动排序，或拖到垃圾桶删除";
+  handleTip.append(handle);
+  header.append(addTip, handleTip, surface);
+  entry.append(header);
+  syncLayerRow(entry, layer);
+  return entry;
+}
+
+function renameLayer(layer, button, title, add) {
+  const input = document.createElement("input");
+  input.className = "layer-name-input";
+  input.setAttribute("aria-label", "图层名称");
+  input.value = layer.name;
+  button.hidden = true;
+  button.before(input);
+  function finish(save, restoreFocus) {
+    const name = input.value.trim();
+    if (save && name && name !== layer.name) {
+      remember();
+      layer.name = name;
+      title.textContent = button.title = name;
+      add.setAttribute("aria-label", `在${name}下方新增图层`);
+    }
+    input.removeEventListener("blur", onBlur);
+    input.remove();
+    button.hidden = false;
+    if (restoreFocus) button.focus();
+  }
+  const onBlur = () => finish(true, false);
+  input.addEventListener("blur", onBlur);
+  input.onkeydown = event => {
+    if (event.isComposing || !["Enter", "Escape"].includes(event.key)) return;
+    event.preventDefault();
+    finish(event.key === "Enter", true);
+  };
+  input.focus();
+  input.select();
+}
+
+function addLayer(anchor) {
+  if (layers.filter(layer => !layer.exampleBacking).length >= maxSceneLayers) {
+    notify(`最多可添加 ${maxSceneLayers} 个图层，示例黑卡背板不计入`);
+    return;
+  }
   remember();
-  const index = layers.indexOf(active) + 1;
+  const index = layers.indexOf(anchor);
   const before = layers[index - 1]?.position ?? 0;
-  const after = layers[index]?.position ?? 1;
+  const after = anchor.position;
   const layer = { name: "新图层", pieces: [], position: (before + after) / 2 };
   layers.splice(index, 0, layer);
   choose(layer);
+  $("layers").querySelector('.row[aria-pressed="true"]').focus();
 }
 
-function shiftLayer(offset) {
+function syncLayerTrash() {
+  const trash = $("delete-layer");
+  const targetsPiece = Boolean(selected || draggedPiece);
+  const label = targetsPiece ? "删除所选素材" : "删除所选图层";
+  trash.disabled = active === stickerLayer || (!targetsPiece && visibleLayers().length <= 2);
+  trash.setAttribute("aria-label", label);
+  trash.title = targetsPiece ? "点击删除所选素材，或将素材卡片拖到这里" :
+    "点击删除所选图层，或将图层或素材卡片拖到这里";
+}
+
+function endLayerDrag() {
+  draggedLayer = null;
+  draggedPiece = null;
+  syncLayerTrash();
+  $("delete-layer").classList.remove("is-drop-target");
+  for (const entry of $("layers").children) {
+    entry.classList.remove("is-dragging", "drop-before", "drop-after");
+  }
+}
+
+function layerDropIndex(y) {
+  const entries = Array.from($("layers").children);
+  const index = entries.findIndex(entry => {
+    const bounds = entry.firstElementChild.getBoundingClientRect();
+    return y < bounds.top + bounds.height / 2;
+  });
+  return index < 0 ? entries.length : index;
+}
+
+$("layers").ondragover = event => {
+  if (!draggedLayer) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  const index = layerDropIndex(event.clientY);
+  const entries = $("layers").children;
+  for (const [i, entry] of Array.from(entries).entries()) {
+    entry.classList.toggle("drop-before", i === index);
+    entry.classList.toggle("drop-after", i === index - 1 && index === entries.length);
+  }
+};
+$("layers").ondragleave = event => {
+  if ($("layers").contains(event.relatedTarget)) return;
+  for (const entry of $("layers").children) entry.classList.remove("drop-before", "drop-after");
+};
+$("layers").ondrop = event => {
+  if (!draggedLayer) return;
+  event.preventDefault();
   const available = visibleLayers();
-  const index = layers.indexOf(active);
-  const next = layers.indexOf(available[available.indexOf(active) + offset]);
-  if (index < 0 || next < 0 || next >= layers.length) return;
+  const ordered = [...available].reverse();
+  const from = ordered.indexOf(draggedLayer);
+  const target = layerDropIndex(event.clientY);
+  const to = target > from ? target - 1 : target;
+  endLayerDrag();
+  if (from < 0 || from === to) return;
   remember();
-  [layers[index].position, layers[next].position] = [layers[next].position, layers[index].position];
-  [layers[index], layers[next]] = [layers[next], layers[index]];
+  const [layer] = ordered.splice(from, 1);
+  ordered.splice(to, 0, layer);
+  const positions = available.map(item => item.position);
+  const slots = available.map(item => layers.indexOf(item));
+  for (const [i, slot] of slots.entries()) {
+    const next = ordered.pop();
+    layers[slot] = next;
+    next.position = positions[i];
+  }
   constrainBaseLayers();
   refresh();
-}
+};
 
 async function reset(scene, confirmChanges = true) {
   if ($("workspace").inert) return;
@@ -940,6 +1214,7 @@ async function reset(scene, confirmChanges = true) {
   frame = { ...defaultFrame };
   customFrameColors = { ...frameColors };
   light = { ...defaultLight };
+  sceneEffect = "none";
   delete modeViews.base;
   delete modeViews.frame;
   layers = [{ name: "前景", pieces: [], position: .07 }, { name: "远景", pieces: [], position: .99 }];
@@ -996,22 +1271,47 @@ function decodeImage(file) {
   });
 }
 
+function remainingLayerImages(layer) {
+  return layer === stickerLayer ? Infinity : Math.max(0, maxLayerImages - layer.pieces.length);
+}
+
+function notifyLayerImageLimit() {
+  notify(`每个图层最多可添加 ${maxLayerImages} 张图片`);
+}
+
 async function importFiles(files, layer) {
   if (!files.length) return;
+  if (!remainingLayerImages(layer)) {
+    notifyLayerImageLimit();
+    return;
+  }
   const version = sceneVersion;
   const useFrame = mode === "frame";
   const pending = await Promise.allSettled(files.map(decodeImage));
   if (version !== sceneVersion || (layer !== stickerLayer && !layers.includes(layer))) return;
+  const capacity = remainingLayerImages(layer);
   const pieces = [];
+  let overflow = 0;
+  let failed = 0;
   for (const result of pending) {
-    if (result.status !== "fulfilled") continue;
+    if (result.status !== "fulfilled") {
+      failed++;
+      continue;
+    }
+    if (pieces.length >= capacity) {
+      overflow++;
+      continue;
+    }
     const piece = result.value;
     const offset = (pieces.length % 5) * 12;
     if (layer === stickerLayer) {
       piece.sticker = true;
       piece.width *= .30;
       piece.height *= .30;
-      if (!stickerAnchor(piece)) continue;
+      if (!stickerAnchor(piece)) {
+        failed++;
+        continue;
+      }
       placeNewSticker(piece, -.55 + offset / frame.width * 2);
     } else {
       constrainBasePiece(piece, offset, layer);
@@ -1025,8 +1325,10 @@ async function importFiles(files, layer) {
     if (active === layer) choose(layer, pieces.at(-1));
     else refresh();
   }
-  notify(pieces.length === files.length ? `已导入 ${pieces.length} 张图片` :
-    `已导入 ${pieces.length} 张，${files.length - pieces.length} 张无法使用`);
+  const message = [`已导入 ${pieces.length} 张图片`];
+  if (overflow) message.push(`每层最多 ${maxLayerImages} 张，${overflow} 张超出上限`);
+  if (failed) message.push(`${failed} 张无法使用`);
+  notify(message.join("，"));
 }
 
 function constrainBasePiece(piece, x, layer) {
@@ -1217,19 +1519,38 @@ function imageMask(piece) {
   return piece.mask;
 }
 
+function insideFrameOpening({ x, y }) {
+  return Math.abs(x) <= frame.width / 2 - frame.rim && Math.abs(y) <= frame.height / 2 - frame.rim;
+}
+
 function findPiece(position, camera) {
-  if (mode === "frame") {
+  const framed = mode === "frame";
+  if (framed) {
     const local = camera.local(position.x, position.y, 0);
-    const { x, y } = local;
-    const sticker = stickerLayer.pieces.findLast(piece => imageHit(piece, x, y));
+    const sticker = stickerLayer.pieces.findLast(piece => imageHit(piece, local.x, local.y));
     if (sticker) return { piece: sticker, local, z: 0, layer: stickerLayer };
-    if (active === stickerLayer) return null;
-    if (Math.abs(x) > frame.width / 2 - frame.rim || Math.abs(y) > frame.height / 2 - frame.rim) return null;
+    if (!insideFrameOpening(local)) return null;
   }
-  const z = layerDepth(active);
-  const local = camera.local(position.x, position.y, z);
-  const piece = visiblePieces(active).findLast(item => imageHit(item, local.x, local.y));
-  return piece ? { piece, local, z, layer: active } : null;
+  // Both scene modes paint the nearest layers last, and later pieces on top.
+  for (const layer of visibleLayers()) {
+    const z = layerDepth(layer);
+    const local = camera.local(position.x, position.y, z);
+    if (framed && !insideFrameOpening(local)) continue;
+    const piece = visiblePieces(layer).findLast(item => imageHit(item, local.x, local.y));
+    if (piece) return { piece, local, z, layer };
+  }
+  return null;
+}
+
+function revealSelectedMaterial() {
+  selectEditorTab($("layers-tab"));
+  const panel = $("layer-tools");
+  const card = panel.querySelector('.dock-piece[aria-pressed="true"]');
+  if (!card || panel.scrollHeight <= panel.clientHeight) return;
+  const viewport = panel.getBoundingClientRect();
+  const bounds = card.closest(".layer-entry").getBoundingClientRect();
+  if (bounds.top < viewport.top) panel.scrollTop += bounds.top - viewport.top;
+  else if (bounds.bottom > viewport.bottom) panel.scrollTop += bounds.bottom - viewport.bottom;
 }
 
 function editPlacement(piece, action, drag = null) {
@@ -1266,6 +1587,7 @@ canvas.addEventListener("pointerdown", event => {
   const hit = findPiece(position, camera);
   if (hit) {
     choose(hit.layer, hit.piece);
+    if (hit.layer !== stickerLayer) revealSelectedMaterial();
     if (hit.piece.surround) return;
     gesture = {
       id: event.pointerId, piece: hit.piece, z: hit.z, camera,
@@ -1326,22 +1648,52 @@ canvas.addEventListener("keydown", event => {
   render();
 });
 
-$("add-layer").onclick = addLayer;
-$("near").onclick = () => shiftLayer(-1);
-$("far").onclick = () => shiftLayer(1);
-$("delete-layer").onclick = async () => {
+async function deleteLayer(layer) {
   const available = visibleLayers();
-  const layer = active;
   const index = available.indexOf(layer);
   if (index < 0 || available.length <= 2) return;
   if (layer.pieces.length && !await confirmAction("删除这一层及其中的图片？", "删除")) return;
+  if (!layers.includes(layer)) return;
   remember();
+  if (lastSceneLayer === layer) lastSceneLayer = available[index + 1] ?? available[index - 1];
   layers.splice(layers.indexOf(layer), 1);
-  choose(available[index + 1] ?? available[index - 1]);
+  if (active === layer) choose(lastSceneLayer);
+  else refresh();
+}
+
+const layerTrash = $("delete-layer");
+layerTrash.onclick = () => {
+  if (selected) removeSelected();
+  else void deleteLayer(active);
+};
+function canDropInLayerTrash() {
+  return Boolean(draggedPiece || (draggedLayer && visibleLayers().length > 2));
+}
+layerTrash.ondragover = event => {
+  if (layerTrash.disabled || !canDropInLayerTrash()) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  layerTrash.classList.add("is-drop-target");
+};
+layerTrash.ondragleave = event => {
+  if (!layerTrash.contains(event.relatedTarget)) layerTrash.classList.remove("is-drop-target");
+};
+layerTrash.ondrop = event => {
+  if (layerTrash.disabled || !canDropInLayerTrash()) return;
+  event.preventDefault();
+  const layer = draggedLayer;
+  const material = draggedPiece;
+  endLayerDrag();
+  if (material) removeLayerPiece(material.layer, material.piece);
+  else void deleteLayer(layer);
 };
 $("blank").onclick = () => reset("blank");
 $("example").onclick = () => reset("example");
-$("upload").onclick = () => $("files").click();
+$("upload").onclick = () => {
+  if (selected && active !== stickerLayer) $("replacement").click();
+  else if (remainingLayerImages(active)) $("files").click();
+  else notifyLayerImageLimit();
+};
 $("files").onchange = event => {
   const files = Array.from(event.target.files);
   event.target.value = "";
@@ -1452,9 +1804,6 @@ $("remove-base-art").onclick = () => {
 };
 refreshBase();
 
-$("replace-piece").onclick = () => {
-  if (selected) $("replacement").click();
-};
 $("replacement").onchange = async event => {
   const [file] = event.target.files;
   const layer = active;
@@ -1475,6 +1824,7 @@ $("replacement").onchange = async event => {
       Object.assign(replacement, { sticker: true, x: original.x, y: original.y });
       keepStickerAttached(replacement);
     } else {
+      if (original.frameOnly) replacement.frameOnly = true;
       constrainBasePiece(replacement, original.x, layer);
       if (original.frame) {
         replacement.frame = { ...original.frame };
@@ -1508,17 +1858,21 @@ $("scale").oninput = event => {
   syncScale();
   render();
 };
-function removeSelected() {
-  if (!selected) return;
-  const index = active.pieces.indexOf(selected);
+function removeLayerPiece(layer, piece) {
+  if (layer !== stickerLayer && !layers.includes(layer)) return;
+  const index = layer.pieces.indexOf(piece);
   if (index < 0) return;
-  if (selected.sticker && document.activeElement === canvas) canvas.classList.add("is-pointer-focused");
+  if (piece.sticker && document.activeElement === canvas) canvas.classList.add("is-pointer-focused");
   remember();
-  active.pieces.splice(index, 1);
-  choose(active);
+  layer.pieces.splice(index, 1);
+  if (layer === active && piece === selected) choose(active);
+  else refresh();
 }
 
-$("delete-piece").onclick = removeSelected;
+function removeSelected() {
+  if (selected) removeLayerPiece(active, selected);
+}
+
 $("delete-sticker").onclick = removeSelected;
 $("perspective").onclick = () => {
   perspective = !perspective;
@@ -1555,6 +1909,56 @@ $("export").onclick = async () => {
     notify("已生成 1600 × 1600 PNG");
   }, "image/png");
 };
+
+const sceneEffects = [
+  ["none", "无特效"],
+  ["snow", "下雪"],
+  ["foam", "泡沫"],
+  ["rain", "下雨"],
+  ["stardust", "星尘"]
+];
+
+for (const [effect, name] of sceneEffects) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.effect = effect;
+  button.setAttribute("aria-pressed", "false");
+
+  const preview = document.createElement("canvas");
+  preview.width = preview.height = 88;
+  preview.setAttribute("aria-hidden", "true");
+  const target = preview.getContext("2d");
+  target.translate(preview.width / 2, preview.height / 2);
+  if (effect === "none") {
+    target.strokeStyle = "#62532f";
+    target.lineWidth = 3;
+    target.beginPath();
+    target.arc(0, 0, 13, 0, Math.PI * 2);
+    target.moveTo(-9, 9);
+    target.lineTo(9, -9);
+    target.stroke();
+  } else {
+    paintEffectParticles(target, effect, preview.width, preview.height, .7, 23, true);
+  }
+  button.append(preview, label("effect-name", name));
+  button.onclick = () => {
+    if (effect === sceneEffect) return;
+    remember();
+    sceneEffect = effect;
+    refreshSceneEffects();
+    render();
+  };
+  $("effect-library").append(button);
+}
+
+function refreshSceneEffects() {
+  $("frame-effects").hidden = mode !== "frame";
+  for (const button of $("effect-library").children) {
+    button.setAttribute("aria-pressed", String(button.dataset.effect === sceneEffect));
+  }
+}
+
+reducedMotion.addEventListener("change", render);
 
 const lightInputs = ["direction", "tilt", "strength"];
 
@@ -1653,8 +2057,14 @@ for (const template of builtInStickers()) {
 }
 
 const paperBacking = paperDioramaBacking();
-const paperAssets = [...paperDioramaCutouts, paperDioramaNotes(),
-  { name: "黑卡背板", art: paperBacking, width: 608, height: 192 }];
+const assetThemes = [{
+  name: "姆明",
+  assets: [
+    ...paperDioramaCutouts,
+    paperDioramaNotes(),
+    { name: "黑卡背板", art: paperBacking, width: 608, height: 192 }
+  ]
+}];
 
 function paperAssetUrl(asset) {
   return `assets/paper-diorama/${asset.id}.png`;
@@ -1711,6 +2121,10 @@ function paperAssetButton(asset, asSticker) {
   button.onclick = async () => {
     const version = sceneVersion;
     const layer = active;
+    if (!asSticker && !remainingLayerImages(layer)) {
+      notifyLayerImageLimit();
+      return;
+    }
     try {
       const piece = await loadPaperAsset(asset);
       if (version !== sceneVersion) return;
@@ -1723,6 +2137,10 @@ function paperAssetButton(asset, asSticker) {
         return;
       }
       if (!layers.includes(layer)) return;
+      if (!remainingLayerImages(layer)) {
+        notifyLayerImageLimit();
+        return;
+      }
       remember();
       const offset = (layer.pieces.length % 9 - 4) * 19;
       constrainBasePiece(piece, offset, layer);
@@ -1737,18 +2155,36 @@ function paperAssetButton(asset, asSticker) {
   return button;
 }
 
-for (const asset of paperAssets) {
-  $("paper-asset-grid").append(paperAssetButton(asset, false));
-  if (asset.sticker) $("sticker-library").append(paperAssetButton(asset, true));
+function showAssetTheme(theme, activeButton) {
+  for (const button of $("asset-themes").children) {
+    button.setAttribute("aria-pressed", String(button === activeButton));
+  }
+  const grid = $("paper-asset-grid");
+  grid.setAttribute("aria-label", `${theme.name}素材`);
+  grid.replaceChildren(...theme.assets.map(asset => paperAssetButton(asset, false)));
 }
+
+for (const theme of assetThemes) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = theme.name;
+  button.onclick = () => {
+    if (button.getAttribute("aria-pressed") !== "true") showAssetTheme(theme, button);
+  };
+  $("asset-themes").append(button);
+  for (const asset of theme.assets) {
+    if (asset.sticker) $("sticker-library").append(paperAssetButton(asset, true));
+  }
+}
+showAssetTheme(assetThemes[0], $("asset-themes").firstElementChild);
 
 function refreshMode() {
   const grounded = mode === "base";
   $("base-panel").hidden = !grounded;
   $("frame-panel").hidden = grounded;
-  $("layer-hint").textContent = grounded ? "从前到后立在底板上" : "从盒口到盒底";
-  canvas.setAttribute("aria-label", grounded ? "场景预览。素材沿底板左右移动。" :
-    "场景预览。素材可上下左右移动，支持方向键微调。");
+  refreshSceneEffects();
+  canvas.setAttribute("aria-label", grounded ? "场景预览。可点击各图层的素材，选中后沿底板左右移动。" :
+    "场景预览。可点击各图层的素材，选中后可上下左右移动，支持方向键微调。");
   for (const button of document.querySelectorAll("[data-mode]")) {
     button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
   }
