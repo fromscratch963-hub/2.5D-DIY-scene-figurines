@@ -46,7 +46,7 @@ function basePresets() {
   });
   return [
     {
-      name: "草地", shape: "oval", color: "#929e63", edge: "#b6bd8c",
+      name: "草地", color: "#929e63", edge: "#b6bd8c",
       texture: surface(["#c3ca86", "#9fa96c", "#899458"], 61, ctx => {
         oval(ctx, "#cdd49760", 154, 73, 127, 38);
         oval(ctx, "#657f5540", 340, 190, 98, 34);
@@ -58,14 +58,14 @@ function basePresets() {
       })
     },
     {
-      name: "沙洲", shape: "rounded", color: "#baa079", edge: "#dac39e",
+      name: "沙洲", color: "#baa079", edge: "#dac39e",
       texture: surface(["#f1e1b7", "#d4b991", "#e4ca9e"], 24, ctx => {
         path(ctx, "#e9d7ab", "M0 209Q104 127 245 178T480 102V290H0Z");
         path(ctx, "#f6e7c0", "M0 235Q124 161 240 211T480 153V290H0Z");
       })
     },
     {
-      name: "湖蓝", shape: "oval", color: "#618b89", edge: "#a1c2bc",
+      name: "湖蓝", color: "#618b89", edge: "#a1c2bc",
       texture: surface(["#c6e1d1", "#83b2a8", "#669a9b"], 82, ctx => {
         for (const [x, y, w] of [[125,88,70],[313,78,48],[375,194,54],[179,218,86],[232,155,38]]) {
           oval(ctx, "#edf7e850", x, y, w, 3);

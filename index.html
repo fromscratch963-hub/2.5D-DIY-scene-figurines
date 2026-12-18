@@ -6,9 +6,9 @@
 <meta name="description" content="用前后错落的图片，布置属于你的微缩场景。">
 <title>夹心饼干盒 · 2.5D 场景工坊</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/coin-favicon.svg?v=2">
-<link rel="stylesheet" href="style.css?v=round-effect-library">
-<script defer src="art.js?v=sticker-controls"></script>
-<script defer src="app.js?v=history-keeps-view"></script>
+<link rel="stylesheet" href="style.css?v=empty-asset-library">
+<script defer src="art.js?v=independent-base-shape"></script>
+<script defer src="app.js?v=empty-asset-library"></script>
 </head>
 <body>
 <header class="bar">
@@ -86,6 +86,13 @@
       </span>
     </span>
   </h1>
+  <button id="sound-toggle" class="sound-toggle" type="button" aria-label="音效" aria-pressed="true" title="关闭音效">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3.5 9h4l4.6-4v14l-4.6-4h-4z"/>
+      <path class="sound-waves" d="M15 9.3a4 4 0 0 1 0 5.4m2.5-8.1a7.7 7.7 0 0 1 0 10.8"/>
+      <path class="sound-muted" d="m16 9 5 6m0-6-5 6"/>
+    </svg>
+  </button>
 </header>
 <main id="workspace">
   <section class="studio" aria-label="场景工作台">
@@ -211,17 +218,16 @@
         </div>
       </section>
       <section class="panel contents">
+        <div id="settings" hidden>
+          <div class="scale" id="piece-scale"><label for="scale">大小</label><input id="scale" type="range" min="15" max="250" value="100"><span class="range-value" data-unit="%"><input type="number" aria-label="大小（百分比）" value="100"></span></div>
+        </div>
         <details id="paper-asset-library" class="library-disclosure asset-library" open>
           <summary aria-label="素材库">
             <svg class="sticker-chevron" viewBox="0 0 14 12" aria-hidden="true"><path d="M3 2.3 Q6.9 3.8 10.8 6.1 Q7 8.7 3.2 9.8 Q2.6 6 3 2.3 Z"/></svg>
             <svg class="sticker-title asset-library-title" aria-hidden="true"><use href="assets/editor-tabs.svg?v=asset-library-title#asset-library-title"/></svg>
           </summary>
-          <div id="asset-themes" class="asset-themes" role="group" aria-label="素材主题"></div>
-          <div id="paper-asset-grid" class="base-library" role="group"></div>
+          <p class="empty">暂无素材</p>
         </details>
-        <div id="settings" hidden>
-          <div class="scale" id="piece-scale"><label for="scale">大小</label><input id="scale" type="range" min="15" max="250" value="100"><span class="range-value" data-unit="%"><input type="number" aria-label="大小（百分比）" value="100"></span></div>
-        </div>
       </section>
     </div>
     <div class="scene-actions"><button id="blank">清空</button><button id="example">载入示例</button></div>

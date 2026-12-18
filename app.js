@@ -5,7 +5,7 @@ const canvas = $("scene");
 const ctx = canvas.getContext("2d");
 const presets = basePresets();
 const paperBaseThickness = 1;
-const defaultBase = { ...presets[0], width: 500, depth: 320, thickness: 12, material: "acrylic" };
+const defaultBase = { ...presets[0], shape: "oval", width: 500, depth: 320, thickness: 12, material: "acrylic" };
 const paperTile = paperTexture();
 let base = { ...defaultBase };
 const views = {
@@ -18,7 +18,7 @@ let customFrameColors = { ...frameColors };
 let sceneRenderer;
 let sceneRendererLoad;
 let frame = { ...defaultFrame };
-let mode = "base";
+let mode = "frame";
 const modeViews = {};
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -33,6 +33,9 @@ const stickerLayer = { name: "外框贴纸", pieces: [] };
 let selected = null;
 let view = { ...views.base.angled };
 let gesture;
+let hoveredArtwork = null;
+let paperFlip = null;
+const paperFlipDuration = 360;
 let sceneTitle = "纸盒剧场";
 let exampleLoad;
 let statusTimer;
@@ -165,7 +168,7 @@ function visiblePieces(layer) {
 }
 
 function visibleLayers() {
-  return mode === "base" ? layers.filter(layer => !layer.exampleBacking || visiblePieces(layer).length) : layers;
+  return mode === "base" ? layers.filter(layer => !layer.defaultBacking || visiblePieces(layer).length) : layers;
 }
 
 let previewZoom = 1;
@@ -283,13 +286,21 @@ function placement(piece) {
   return mode === "frame" ? framePlacement(piece) : piece;
 }
 
+function frameArtworkSize(piece) {
+  if (piece.frameOnly && piece.art === paperBacking) {
+    return [frame.width - frame.rim * 2, frame.height - frame.rim * 2];
+  }
+  return [piece.width, piece.height];
+}
+
 function dimensions(piece) {
   if (piece.surround) {
     const scale = piece.scale ?? 1;
     return [(frame.width + 24) * scale, (frame.height + 24) * scale];
   }
   const scale = piece.sticker ? piece.scale : placement(piece).scale;
-  return [piece.width * scale, piece.height * scale];
+  const [width, height] = mode === "frame" && !piece.sticker ? frameArtworkSize(piece) : [piece.width, piece.height];
+  return [width * scale, height * scale];
 }
 
 function pieceY(piece) {
@@ -437,7 +448,7 @@ function face(target, points, start, end) {
   polygon(target, points, shade);
 }
 
-function drawFrame(target, width, height, camera, ray) {
+function drawFrame(target, width, height, camera, ray, flip) {
   const { scale, point, matrix } = camera;
   const edgeX = frame.width / 2;
   const edgeY = frame.height / 2;
@@ -461,11 +472,36 @@ function drawFrame(target, width, height, camera, ray) {
   target.restore();
 
   const frameLayers = projectedLayers();
+  const backing = frameLayers.find(layer => layer.key.defaultBacking && layer.z === depth)?.pieces.find(piece =>
+    piece.art === paperBacking && piece.x <= -openingX && piece.y <= -openingY &&
+    piece.x + piece.width >= openingX && piece.y + piece.height >= openingY);
+  if (backing) {
+    // Cover the closed opening under both the frame and the artwork. At steep
+    // angles a rear-plane overlap alone cannot cover the front bevel's edge.
+    const resin = frame.material === "resin";
+    const bevel = Math.min(frame.rim / 2, resin ? 8 : 1.1);
+    const overlap = Math.min(frame.rim, resin ? 10 : 3);
+    const lipX = openingX + bevel;
+    const lipY = openingY + bevel;
+    target.save();
+    target.save();
+    target.transform(...matrix(0));
+    target.beginPath();
+    target.roundRect(-lipX, -lipY, lipX * 2, lipY * 2, (resin ? 12 : 2.1) + bevel);
+    target.restore();
+    target.clip();
+    target.fillStyle = frame.color;
+    target.fillRect(0, 0, width, height);
+    target.transform(...matrix(depth));
+    target.drawImage(backing.art, backing.x - overlap, backing.y - overlap,
+      backing.width + overlap * 2, backing.height + overlap * 2);
+    target.restore();
+  }
   const image = sceneRenderer?.drawFrame(width, height, camera, frame, frame.rim, frameLayers, ray,
     backing => target.drawImage(backing, 0, 0));
   if (image) {
     if (frameLayers.some(layer => layer.pieces.length)) {
-      drawFrameLayers(target, camera, frameLayers, mouth, ray);
+      drawFrameLayers(target, camera, frameLayers, mouth, ray, flip);
       target.save();
       polygon(target, mouth);
       target.clip();
@@ -532,7 +568,7 @@ function drawFrame(target, width, height, camera, ray) {
   }
 
   target.restore();
-  drawFrameLayers(target, camera, frameLayers, mouth, ray);
+  drawFrameLayers(target, camera, frameLayers, mouth, ray, flip);
 
   for (let index = 0; index < 4; index++) {
     const next = (index + 1) % 4;
@@ -557,7 +593,7 @@ function projectedLayers() {
       const { x } = placement(piece);
       const y = pieceY(piece);
       const [width, height] = dimensions(piece);
-      return { art: piece.art, x: x - width / 2, y: y - height / 2, width, height };
+      return { piece, art: piece.art, x: x - width / 2, y: y - height / 2, width, height };
     })
   }));
 }
@@ -568,8 +604,33 @@ function lightRay() {
   return { x: -Math.sin(direction) * spread, y: Math.cos(direction) * spread };
 }
 
-function drawPieces(target, pieces) {
-  for (const { art, x, y, width, height } of pieces) target.drawImage(art, x, y, width, height);
+function drawPieces(target, pieces, flip) {
+  for (const item of pieces) {
+    const { piece, art, x, y, width, height } = item;
+    if (piece !== flip?.piece) {
+      target.drawImage(art, x, y, width, height);
+      continue;
+    }
+    // Scale successive strips toward the foot of the artwork to bend one
+    // corner, while keeping the original alpha, layer order, and hit geometry.
+    const sourceWidth = art.naturalWidth || art.width;
+    const sourceHeight = art.naturalHeight || art.height;
+    const stripCount = 24;
+    const stripWidth = width / stripCount;
+    const sourceStrip = sourceWidth / stripCount;
+    target.save();
+    for (let i = 0; i < stripCount; i++) {
+      const fraction = (i + .5) / stripCount;
+      const edge = flip.side < 0 ? 1 - fraction : fraction;
+      const curve = edge ** 2.5 * flip.amount;
+      const lift = Math.min(height * .14, 19) * curve;
+      const overlap = i === stripCount - 1 ? 0 : .10;
+      target.filter = `brightness(${1 + curve * .2})`;
+      target.drawImage(art, i * sourceStrip, 0, sourceStrip * (1 + overlap), sourceHeight,
+        x + i * stripWidth, y + lift, stripWidth * (1 + overlap), height - lift);
+    }
+    target.restore();
+  }
 }
 
 function clearBuffer(buffer, width, height) {
@@ -580,11 +641,11 @@ function clearBuffer(buffer, width, height) {
   return context;
 }
 
-function drawLitLayer(target, allLayers, index, scale, ray) {
+function drawLitLayer(target, allLayers, index, scale, ray, flip) {
   const { pieces, z } = allLayers[index];
   if (!pieces.length) return;
   if (!light.strength || index === 0) {
-    drawPieces(target, pieces);
+    drawPieces(target, pieces, flip);
     return;
   }
 
@@ -621,14 +682,14 @@ function drawLitLayer(target, allLayers, index, scale, ray) {
     }
   }
   if (!shadows) {
-    drawPieces(target, pieces);
+    drawPieces(target, pieces, flip);
     return;
   }
   shadows.restore();
   const receiver = clearBuffer(layerBuffer, pixelWidth, pixelHeight);
   receiver.save();
   receiver.setTransform(pixelScale, 0, 0, pixelScale, -left * pixelScale, -top * pixelScale);
-  drawPieces(receiver, pieces);
+  drawPieces(receiver, pieces, flip);
   receiver.restore();
   receiver.save();
   receiver.globalCompositeOperation = "source-atop";
@@ -638,7 +699,7 @@ function drawLitLayer(target, allLayers, index, scale, ray) {
   target.drawImage(layerBuffer, left, top, pixelWidth / pixelScale, pixelHeight / pixelScale);
 }
 
-function drawFrameLayers(target, camera, frameLayers, mouth, ray) {
+function drawFrameLayers(target, camera, frameLayers, mouth, ray, flip) {
   const openingW = frame.width - frame.rim * 2;
   const openingH = frame.height - frame.rim * 2;
   target.save();
@@ -650,7 +711,7 @@ function drawFrameLayers(target, camera, frameLayers, mouth, ray) {
     target.beginPath();
     target.rect(-openingW / 2, -openingH / 2, openingW, openingH);
     target.clip();
-    drawLitLayer(target, frameLayers, index, camera.scale, ray);
+    drawLitLayer(target, frameLayers, index, camera.scale, ray, flip);
     target.restore();
   }
   target.restore();
@@ -678,11 +739,17 @@ function draw(target, width, height, exporting = false) {
     target.fillRect(0, 0, width, height);
   }
   const ray = lightRay();
+  let flip = null;
+  if (!exporting && paperFlip && !reducedMotion.matches) {
+    const progress = clamp((performance.now() - paperFlip.startedAt) / paperFlipDuration, 0, 1);
+    if (progress < 1) flip = { ...paperFlip, amount: Math.sin(Math.PI * progress ** .64) };
+    else paperFlip = null;
+  }
   if (mode === "frame") {
-    drawFrame(target, width, height, camera, ray);
+    drawFrame(target, width, height, camera, ray, flip);
     if (sceneEffect !== "none") drawSceneEffect(target, camera);
-    drawStickers(target, camera);
-  } else drawGroundedScene(target, width, height, camera, ray);
+    drawStickers(target, camera, flip);
+  } else drawGroundedScene(target, width, height, camera, ray, flip);
   if (selected && !exporting) drawSelection(target, camera);
 }
 
@@ -774,18 +841,18 @@ function paintEffectParticles(target, effect, width, height, time, count = effec
   }
 }
 
-function drawStickers(target, camera) {
+function drawStickers(target, camera, flip) {
   target.save();
   target.transform(...camera.matrix(0));
   for (const piece of stickerLayer.pieces) {
     const { x, y } = stickerPlacement(piece);
     const [w, h] = dimensions(piece);
-    target.drawImage(piece.art, x - w / 2, y - h / 2, w, h);
+    drawPieces(target, [{ piece, art: piece.art, x: x - w / 2, y: y - h / 2, width: w, height: h }], flip);
   }
   target.restore();
 }
 
-function drawGroundedScene(target, width, height, camera, ray) {
+function drawGroundedScene(target, width, height, camera, ray, flip) {
   drawBase(target, width, height, camera, ray);
   for (const layer of visibleLayers()) {
     const z = layerDepth(layer);
@@ -807,7 +874,7 @@ function drawGroundedScene(target, width, height, camera, ray) {
   for (let index = renderLayers.length - 1; index >= 0; index--) {
     target.save();
     target.transform(...camera.matrix(renderLayers[index].z));
-    drawLitLayer(target, renderLayers, index, camera.scale, ray);
+    drawLitLayer(target, renderLayers, index, camera.scale, ray, flip);
     target.restore();
   }
 }
@@ -909,6 +976,7 @@ function render() {
     if (!canvas.width || !canvas.height) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     draw(ctx, canvas.width, canvas.height);
+    if (paperFlip && !reducedMotion.matches) render();
     if (!effectFrame && mode === "frame" && sceneEffect !== "none" && !reducedMotion.matches) {
       effectFrame = requestAnimationFrame(animateSceneEffect);
     }
@@ -1115,8 +1183,8 @@ function renameLayer(layer, button, title, add) {
 }
 
 function addLayer(anchor) {
-  if (layers.filter(layer => !layer.exampleBacking).length >= maxSceneLayers) {
-    notify(`最多可添加 ${maxSceneLayers} 个图层，示例黑卡背板不计入`);
+  if (layers.filter(layer => !layer.defaultBacking).length >= maxSceneLayers) {
+    notify(`最多可添加 ${maxSceneLayers} 个图层，默认背板不计入`);
     return;
   }
   remember();
@@ -1217,19 +1285,23 @@ async function reset(scene, confirmChanges = true) {
   sceneEffect = "none";
   delete modeViews.base;
   delete modeViews.frame;
-  layers = [{ name: "前景", pieces: [], position: .07 }, { name: "远景", pieces: [], position: .99 }];
+  const backingLayer = { name: "背板", pieces: [], position: 1, defaultBacking: true };
+  layers = [
+    { name: "前景", pieces: [], position: .07 },
+    { name: "中景", pieces: [], position: .50 },
+    { name: "远景", pieces: [], position: .85 },
+    backingLayer
+  ];
   sceneTitle = "我的场景";
   if (scene === "example") {
     mode = "frame";
     sceneTitle = "纸盒剧场";
     Object.assign(frame, { width: 660, height: 244, depth: 84, color: "#252524" });
     customFrameColors.paper = frame.color;
-    layers.splice(1, 0, { name: "中景", pieces: [], position: .50 });
-    layers[2].position = .85;
-    layers.push({ name: "黑卡背板", position: 1, exampleBacking: true, pieces: [
-      { name: "黑卡背板", art: paperBacking, width: 608, height: 192, scale: 1, x: 0, frameOnly: true,
-        frame: { x: 0, y: 0, scale: 1 } }
-    ] });
+    backingLayer.pieces.push({
+      name: "黑卡背板", art: paperBacking, width: 608, height: 192, scale: 1, x: 0, frameOnly: true,
+      frame: { x: 0, y: 0, scale: 1 }
+    });
     $("workspace").inert = true;
     updateHistoryButtons();
     exampleLoad = addExampleCutouts(layers.slice(0, 3), sceneVersion).finally(() => {
@@ -1343,7 +1415,8 @@ function constrainBasePiece(piece, x, layer) {
 function constrainFramePiece(piece, x, y) {
   const position = piece.frame ??= { scale: piece.scale };
   const { width, height } = frame;
-  position.scale = clamp(position.scale, .15, Math.min(2.5, width / piece.width, height / piece.height));
+  const [artWidth, artHeight] = frameArtworkSize(piece);
+  position.scale = clamp(position.scale, .15, Math.min(2.5, width / artWidth, height / artHeight));
   const radius = frameRadius();
   const withinCorner = (edgeX, edgeY) => Math.hypot(
     Math.max(0, edgeX - width / 2 + radius), Math.max(0, edgeY - height / 2 + radius)) <= radius;
@@ -1357,12 +1430,12 @@ function constrainFramePiece(piece, x, y) {
     }
     return inside;
   };
-  if (!withinCorner(piece.width * position.scale / 2, piece.height * position.scale / 2)) {
+  if (!withinCorner(artWidth * position.scale / 2, artHeight * position.scale / 2)) {
     position.scale *= limit(fraction =>
-      withinCorner(piece.width * position.scale * fraction / 2, piece.height * position.scale * fraction / 2));
+      withinCorner(artWidth * position.scale * fraction / 2, artHeight * position.scale * fraction / 2));
   }
-  const halfW = piece.width * position.scale / 2;
-  const halfH = piece.height * position.scale / 2;
+  const halfW = artWidth * position.scale / 2;
+  const halfH = artHeight * position.scale / 2;
   const boundedX = clamp(x, halfW - width / 2, width / 2 - halfW);
   const boundedY = clamp(y, halfH - height / 2, height / 2 - halfH);
   const fits = fraction => withinCorner(Math.abs(boundedX) * fraction + halfW, Math.abs(boundedY) * fraction + halfH);
@@ -1564,9 +1637,35 @@ function editPlacement(piece, action, drag = null) {
   }
 }
 
+function startPaperHover(event) {
+  if (event.pointerType !== "mouse" || event.buttons || reducedMotion.matches) return;
+  const hit = findPiece(coordinates(event), projection(canvas.width, canvas.height));
+  const piece = hit?.piece;
+  if (!piece || piece.surround || (piece.frameOnly && piece.art === paperBacking)) {
+    hoveredArtwork = null;
+    return;
+  }
+  if (hoveredArtwork === piece) return;
+  hoveredArtwork = piece;
+  const side = hit.local.x < placement(piece).x ? -1 : 1;
+  paperFlip = { piece, side, startedAt: performance.now() };
+  playPaperFlipSound(paperFlip);
+  render();
+}
+
+function stopPaperHover() {
+  hoveredArtwork = null;
+  if (!paperFlip) return;
+  paperFlip = null;
+  render();
+}
+
+canvas.addEventListener("pointerleave", () => { hoveredArtwork = null; });
+canvas.addEventListener("pointercancel", stopPaperHover);
+
 canvas.addEventListener("pointerdown", event => {
   if (event.button !== 0 || gesture) return;
-  canvas.classList.add("is-pointer-focused");
+  stopPaperHover();
   canvas.focus({ preventScroll: true });
   canvas.setPointerCapture(event.pointerId);
   const position = coordinates(event);
@@ -1601,7 +1700,11 @@ canvas.addEventListener("pointerdown", event => {
 });
 
 canvas.addEventListener("pointermove", event => {
-  if (gesture?.id !== event.pointerId) return;
+  if (!gesture) {
+    startPaperHover(event);
+    return;
+  }
+  if (gesture.id !== event.pointerId) return;
   const position = coordinates(event);
   const camera = projection(canvas.width, canvas.height);
   if (gesture.resize) {
@@ -1628,13 +1731,12 @@ canvas.addEventListener("lostpointercapture", () => {
   gesture = null;
   render();
 });
-canvas.addEventListener("blur", () => canvas.classList.remove("is-pointer-focused"));
 
 canvas.addEventListener("keydown", event => {
   const offsets = { ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1] };
   const direction = offsets[event.key];
   if (!direction) return;
-  canvas.classList.remove("is-pointer-focused");
+  stopPaperHover();
   event.preventDefault();
   const [x,y] = direction;
   if (selected) {
@@ -1862,7 +1964,6 @@ function removeLayerPiece(layer, piece) {
   if (layer !== stickerLayer && !layers.includes(layer)) return;
   const index = layer.pieces.indexOf(piece);
   if (index < 0) return;
-  if (piece.sticker && document.activeElement === canvas) canvas.classList.add("is-pointer-focused");
   remember();
   layer.pieces.splice(index, 1);
   if (layer === active && piece === selected) choose(active);
@@ -1958,7 +2059,10 @@ function refreshSceneEffects() {
   }
 }
 
-reducedMotion.addEventListener("change", render);
+reducedMotion.addEventListener("change", () => {
+  stopPaperHover();
+  render();
+});
 
 const lightInputs = ["direction", "tilt", "strength"];
 
@@ -2057,15 +2161,6 @@ for (const template of builtInStickers()) {
 }
 
 const paperBacking = paperDioramaBacking();
-const assetThemes = [{
-  name: "姆明",
-  assets: [
-    ...paperDioramaCutouts,
-    paperDioramaNotes(),
-    { name: "黑卡背板", art: paperBacking, width: 608, height: 192 }
-  ]
-}];
-
 function paperAssetUrl(asset) {
   return `assets/paper-diorama/${asset.id}.png`;
 }
@@ -2111,74 +2206,32 @@ async function addExampleCutouts(targetLayers, version) {
   if (loaded.some(item => item.status === "rejected")) notify("部分纸盒素材未能加载");
 }
 
-function paperAssetButton(asset, asSticker) {
+for (const asset of paperDioramaCutouts.filter(item => item.sticker)) {
   const button = document.createElement("button");
   const preview = document.createElement("img");
   preview.alt = "";
   preview.loading = "lazy";
-  preview.src = asset.art ? thumbnail(asset) : paperAssetUrl(asset);
+  preview.src = paperAssetUrl(asset);
   button.append(preview, asset.name);
   button.onclick = async () => {
     const version = sceneVersion;
-    const layer = active;
-    if (!asSticker && !remainingLayerImages(layer)) {
-      notifyLayerImageLimit();
-      return;
-    }
     try {
       const piece = await loadPaperAsset(asset);
       if (version !== sceneVersion) return;
-      if (asSticker) {
-        remember();
-        piece.sticker = true;
-        placeNewSticker(piece, 0);
-        stickerLayer.pieces.push(piece);
-        if (mode === "frame") choose(stickerLayer, piece);
-        return;
-      }
-      if (!layers.includes(layer)) return;
-      if (!remainingLayerImages(layer)) {
-        notifyLayerImageLimit();
-        return;
-      }
       remember();
-      const offset = (layer.pieces.length % 9 - 4) * 19;
-      constrainBasePiece(piece, offset, layer);
-      constrainFramePiece(piece, offset, (frame.height - frame.rim * 2 - piece.height) / 2 - 3);
-      layer.pieces.push(piece);
-      if (active === layer) choose(layer, piece);
-      else refresh();
+      piece.sticker = true;
+      placeNewSticker(piece, 0);
+      stickerLayer.pieces.push(piece);
+      if (mode === "frame") choose(stickerLayer, piece);
     } catch {
       notify("无法加载此素材");
     }
   };
-  return button;
+  $("sticker-library").append(button);
 }
-
-function showAssetTheme(theme, activeButton) {
-  for (const button of $("asset-themes").children) {
-    button.setAttribute("aria-pressed", String(button === activeButton));
-  }
-  const grid = $("paper-asset-grid");
-  grid.setAttribute("aria-label", `${theme.name}素材`);
-  grid.replaceChildren(...theme.assets.map(asset => paperAssetButton(asset, false)));
-}
-
-for (const theme of assetThemes) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = theme.name;
-  button.onclick = () => {
-    if (button.getAttribute("aria-pressed") !== "true") showAssetTheme(theme, button);
-  };
-  $("asset-themes").append(button);
-  for (const asset of theme.assets) {
-    if (asset.sticker) $("sticker-library").append(paperAssetButton(asset, true));
-  }
-}
-showAssetTheme(assetThemes[0], $("asset-themes").firstElementChild);
 
 function refreshMode() {
+  stopPaperHover();
   const grounded = mode === "base";
   $("base-panel").hidden = !grounded;
   $("frame-panel").hidden = grounded;
@@ -2305,7 +2358,7 @@ function resizeCanvas() {
 
 resizeCanvas();
 new ResizeObserver(resizeCanvas).observe(canvas);
-reset("example", false);
+reset("blank", false);
 void loadSceneRenderer();
 
 const editorTabs = [...document.querySelectorAll(".editor-tabs [role=tab]")];
@@ -2406,17 +2459,134 @@ for (const letter of brandLetters) {
   letter.append(face);
 }
 
+let interactionAudio;
+let interactionOutput;
+let soundEnabled = true;
+let corkPop;
+const liftedLetters = new Set();
+const audioActivation = new AbortController();
+
+async function activateInteractionAudio() {
+  const AudioContext = window.AudioContext ?? window.webkitAudioContext;
+  if (!soundEnabled || !AudioContext) return;
+  try {
+    interactionAudio ??= new AudioContext();
+    if (!interactionOutput) {
+      interactionOutput = interactionAudio.createGain();
+      interactionOutput.connect(interactionAudio.destination);
+    }
+    if (interactionAudio.state !== "running") await interactionAudio.resume();
+    if (interactionAudio.state !== "running" || corkPop) return;
+
+    const sampleRate = interactionAudio.sampleRate;
+    corkPop = interactionAudio.createBuffer(1, Math.ceil(sampleRate * .095), sampleRate);
+    const samples = corkPop.getChannelData(0);
+    let phase = 0;
+    let air = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const time = i / sampleRate;
+      const attack = Math.min(1, time / .002);
+      phase += 2 * Math.PI * (245 + 360 * Math.exp(-time * 84)) / sampleRate;
+      air = air * .72 + (Math.random() * 2 - 1) * .28;
+      samples[i] = attack * (Math.sin(phase) * .57 * Math.exp(-time * 69) +
+        air * .48 * Math.exp(-time * 125));
+    }
+    audioActivation.abort();
+  } catch {
+    // Browsers can defer audio until a later, qualifying user gesture.
+  }
+}
+
+for (const type of ["click", "keydown"]) {
+  window.addEventListener(type, activateInteractionAudio, { signal: audioActivation.signal });
+}
+
+const soundToggle = $("sound-toggle");
+soundToggle.onclick = () => {
+  soundEnabled = !soundEnabled;
+  soundToggle.setAttribute("aria-pressed", String(soundEnabled));
+  soundToggle.title = soundEnabled ? "关闭音效" : "开启音效";
+  if (interactionOutput) interactionOutput.gain.value = soundEnabled ? 1 : 0;
+  if (soundEnabled) void activateInteractionAudio();
+};
+
+function playTitlePop(letter, delay) {
+  if (!soundEnabled || !corkPop || interactionAudio.state !== "running") return;
+  const pop = interactionAudio.createBufferSource();
+  const volume = interactionAudio.createGain();
+  pop.buffer = corkPop;
+  pop.playbackRate.value = .92 + Number(letter.dataset.glyph) * .04;
+  volume.gain.value = .20;
+  pop.connect(volume).connect(interactionOutput);
+  pop.start(interactionAudio.currentTime + delay);
+}
+
+let paperFlipBuffer;
+
+function playPaperFlipSound(flip) {
+  if (!soundEnabled) return;
+  if (!interactionAudio) {
+    void activateInteractionAudio().then(() => {
+      if (interactionAudio?.state === "running" && paperFlip === flip && performance.now() - flip.startedAt < 120) {
+        playPaperFlipSound(flip);
+      }
+    });
+    return;
+  }
+  if (interactionAudio.state !== "running") return;
+  if (!paperFlipBuffer) {
+    const rate = interactionAudio.sampleRate;
+    paperFlipBuffer = interactionAudio.createBuffer(1, Math.ceil(rate * .19), rate);
+    const samples = paperFlipBuffer.getChannelData(0);
+    let smooth = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const time = i / rate;
+      const noise = Math.random() * 2 - 1;
+      smooth += (noise - smooth) * .14;
+      const sweep = Math.sin(Math.PI * i / samples.length) ** 2;
+      const flutter = .54 + .25 * Math.sin(time * 183) + .19 * Math.sin(time * 437);
+      samples[i] = (noise * .21 + smooth * .79) * sweep * flutter;
+    }
+  }
+  const flipSound = interactionAudio.createBufferSource();
+  const volume = interactionAudio.createGain();
+  flipSound.buffer = paperFlipBuffer;
+  flipSound.playbackRate.value = flip.side < 0 ? .96 : 1.04;
+  volume.gain.value = .22;
+  flipSound.connect(volume).connect(interactionOutput);
+  flipSound.start();
+}
+
 brandWord.addEventListener("pointermove", event => {
   if (event.pointerType === "touch") return;
+  const rising = [];
   for (const letter of brandLetters) {
     const { left, width } = letter.getBoundingClientRect();
     const distance = Math.abs(event.clientX - left - width / 2);
     const proximity = Math.max(0, 1 - distance / (width * 1.8));
     const lift = .18 * (1 - Math.cos(Math.PI * proximity)) / 2;
     letter.style.setProperty("--letter-lift", lift);
+    if (lift < .022) liftedLetters.delete(letter);
+    if (lift < .055 || liftedLetters.has(letter)) continue;
+    liftedLetters.add(letter);
+    rising.push({ letter, distance });
+  }
+  if (!soundEnabled || reducedMotion.matches || !rising.length) return;
+  rising.sort((a, b) => a.distance - b.distance);
+  const playRisingLetters = () => rising.filter(({ letter }) => liftedLetters.has(letter))
+    .forEach(({ letter }, index) => playTitlePop(letter, index * .024));
+  if (interactionAudio) {
+    playRisingLetters();
+  } else {
+    const enteredAt = performance.now();
+    void activateInteractionAudio().then(() => {
+      // Do not play an old hover after a browser has deferred audio playback.
+      if (performance.now() - enteredAt < 120) playRisingLetters();
+    });
   }
 });
 
 brandWord.addEventListener("pointerleave", () => {
+  liftedLetters.clear();
   for (const letter of brandLetters) letter.style.removeProperty("--letter-lift");
 });

@@ -1,5 +1,5 @@
 :root{color-scheme:light;--ink:#3d3523;--quiet:#695c3c;--line:#d6c08e;--paper:#fff1cb;--accent:#62532f;--light:#efe0b3;font:16px/1.5 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);background:#efdfb1}
-*{box-sizing:border-box}body{margin:0}button,input{font:inherit}button{color:inherit;background:#fff1cb;border:1px solid var(--line);border-radius:9px;padding:7px 12px;cursor:pointer;font-size:.875rem;white-space:nowrap}button:hover:not(:disabled){border-color:#62532f;background:#efe0b3}button:disabled{opacity:.42;cursor:default}button:focus-visible,canvas:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #62532f;outline-offset:3px}[hidden]{display:none!important}
+*{box-sizing:border-box}body{margin:0}button,input{font:inherit}button{color:inherit;background:#fff1cb;border:1px solid var(--line);border-radius:9px;padding:7px 12px;cursor:pointer;font-size:.875rem;white-space:nowrap}button:hover:not(:disabled){border-color:#62532f;background:#efe0b3}button:disabled{opacity:.42;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #62532f;outline-offset:3px}[hidden]{display:none!important}
 .bar{height:64px;display:flex;align-items:center;justify-content:center;position:relative;padding:0 clamp(16px,2vw,30px)}
 :root {
   --title-size: clamp(1.9rem, 4.275vw, 3.8rem);
@@ -341,25 +341,8 @@ aside{display:flex;flex-direction:column;min-width:0}.panel{border-top:1px solid
 #layer-tools > .contents { border-top: 0; padding-top: 0; }
 .asset-library { margin-bottom: 10px; }
 .asset-library-title { width: 51px; }
-.asset-themes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 8px;
-}
-.asset-themes button {
-  padding: 3px 12px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--ink);
-}
-.asset-themes button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--title-fill);
-}
-.asset-library .base-library{margin:8px 0 0;max-height:250px;overflow:auto}
-.asset-library img{width:42px;height:45px;border-radius:0;object-fit:contain}
-.asset-library button{white-space:normal}
+#layer-tools #settings { margin-bottom: 12px; }
+.asset-library .empty { margin-left: 17px; }
 
 .edit-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
 @media(max-width:480px){.stage-header{flex-wrap:wrap}.edit-actions button{padding-inline:7px}}
@@ -603,8 +586,6 @@ aside{display:flex;flex-direction:column;min-width:0}.panel{border-top:1px solid
 }
 #scene {
   background: transparent;
-}
-#scene.is-pointer-focused {
   outline: none;
 }
 @media (min-width: 1600px) {
@@ -646,14 +627,14 @@ aside{display:flex;flex-direction:column;min-width:0}.panel{border-top:1px solid
   inherits: true;
   initial-value: 0px;
 }
-:is(.editor-sidebar, .stage) {
+:is(.editor-sidebar, .stage, .bar) {
   /* The glyph fill covers the inside half of its outline stroke. */
   --button-outline-width: calc(var(--title-size) * var(--title-outline-width) / 2000);
   --button-side-line-width: calc(var(--title-size) * var(--title-side-line-width) / 1000);
   --button-hatch-spacing: calc(var(--title-size) * .07);
   --button-travel: 4px;
 }
-:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button) {
+:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button, .sound-toggle) {
   --raised-button-depth: var(--button-travel);
   --button-surface: var(--title-fill);
   position: relative;
@@ -667,8 +648,8 @@ aside{display:flex;flex-direction:column;min-width:0}.panel{border-top:1px solid
 .editor-sidebar .text-button {
   padding-inline: 7px;
 }
-:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button)::before,
-:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button)::after {
+:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button, .sound-toggle)::before,
+:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button, .sound-toggle)::after {
   content: "";
   position: absolute;
   inset: -1px;
@@ -676,7 +657,7 @@ aside{display:flex;flex-direction:column;min-width:0}.panel{border-top:1px solid
   border-radius: inherit;
   pointer-events: none;
 }
-:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button)::before {
+:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button, .sound-toggle)::before {
   z-index: -2;
   translate: var(--raised-button-depth) var(--raised-button-depth);
   background: repeating-linear-gradient(
@@ -685,25 +666,43 @@ aside{display:flex;flex-direction:column;min-width:0}.panel{border-top:1px solid
     var(--title-fill) var(--button-side-line-width) var(--button-hatch-spacing)
   );
 }
-:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button)::after {
+:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button, .sound-toggle)::after {
   z-index: -1;
   background: var(--button-surface);
 }
-:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button):enabled:hover {
+:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button, .sound-toggle):enabled:hover {
   --button-surface: #fff5d8;
   border-color: transparent;
   background: transparent;
 }
-:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button):enabled:active {
+:is(.editor-sidebar button:not([aria-pressed], [aria-selected], .base-library button, .layer-add), .stage button, .sound-toggle):enabled:active {
   --raised-button-depth: 0px;
   translate: var(--button-travel) var(--button-travel);
+}
+#sound-toggle {
+  position: absolute;
+  top: clamp(12px, 2vw, 24px);
+  right: clamp(16px, 4vw, 58px);
+  display: grid;
+  width: 36px;
+  height: 34px;
+  place-items: center;
+  padding: 4px;
+}
+#sound-toggle svg {
+  width: 21px;
+  height: 21px;
+}
+#sound-toggle[aria-pressed="true"] .sound-muted,
+#sound-toggle[aria-pressed="false"] .sound-waves {
+  display: none;
 }
 .stage button:is([aria-pressed="true"], .is-perspective) {
   --button-surface: var(--light);
   background: transparent;
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.editor-sidebar button, .stage button) { transition: none; }
+  :is(.editor-sidebar button, .stage button, .sound-toggle) { transition: none; }
 }
 
 #workspace input[type="range"] {
