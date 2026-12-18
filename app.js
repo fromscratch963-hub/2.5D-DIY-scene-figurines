@@ -13,7 +13,7 @@ const views = {
   frame: { angled: { yaw: .18, pitch: .10 }, front: { yaw: 0, pitch: 0 }, min: -.5, max: .5 }
 };
 const frameColors = { paper: "#caac83", resin: "#ef6069" };
-const defaultFrame = { width: 482, height: 420, depth: 144, rim: 26, material: "paper", color: frameColors.paper };
+const defaultFrame = { width: 288, height: 512, depth: 144, rim: 26, material: "paper", color: frameColors.paper };
 let customFrameColors = { ...frameColors };
 let sceneRenderer;
 let sceneRendererLoad;
@@ -31,7 +31,7 @@ const maxSceneLayers = 5;
 const maxLayerImages = 5;
 const stickerLayer = { name: "外框贴纸", pieces: [] };
 let selected = null;
-let view = { ...views.base.angled };
+let view = { ...views.frame.front };
 let gesture;
 let hoveredArtwork = null;
 let paperFlip = null;
@@ -46,8 +46,12 @@ let lastEffectDraw = 0;
 let sceneEffect = "none";
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const effectParticles = Array.from({ length: 76 }, () => ({
-  x: Math.random(), y: Math.random(), size: Math.random(), speed: Math.random(), phase: Math.random() * Math.PI * 2
+  depth: Math.random(), x: Math.random(), y: Math.random(), size: Math.random(), speed: Math.random(), phase: Math.random() * Math.PI * 2
 }));
+const particlesByDepth = [...effectParticles].sort((a, b) => b.depth - a.depth);
+const foamByDepth = effectParticles.slice(0, 42).sort((a, b) => b.depth - a.depth);
+const snowLoopParticles = particlesByDepth.filter((_, index) => index % 3 === 0);
+const foamLoopParticles = foamByDepth.filter((_, index) => index % 3 === 0);
 const undoStack = [];
 const redoStack = [];
 let rangeEdit;
@@ -77,6 +81,7 @@ function updateHistoryButtons() {
 }
 
 function remember(before = snapshot()) {
+  closeExportForEdit();
   undoStack.push(before);
   if (undoStack.length > 60) undoStack.shift();
   redoStack.length = 0;
@@ -90,6 +95,7 @@ function rememberInput(event) {
 }
 
 function restoreHistory(from, to) {
+  closeExportForEdit();
   const state = from.pop();
   if (!state) return;
   to.push(snapshot());
@@ -286,11 +292,47 @@ function placement(piece) {
   return mode === "frame" ? framePlacement(piece) : piece;
 }
 
+function canTransformArtwork(piece) {
+  return Boolean(piece && !piece.sticker && !(piece.frameOnly && piece.art === paperBacking));
+}
+
+function rotatedArtworkSize(piece) {
+  const angle = piece.rotation || 0;
+  const cosine = Math.abs(Math.cos(angle));
+  const sine = Math.abs(Math.sin(angle));
+  return [piece.width * cosine + piece.height * sine, piece.width * sine + piece.height * cosine];
+}
+
+const artworkTransforms = new WeakMap();
+
+function artworkImage(piece) {
+  const { art, rotation = 0, flipX = false, flipY = false } = piece;
+  if (!rotation && !flipX && !flipY) return art;
+  const cached = artworkTransforms.get(piece);
+  if (cached?.art === art && cached.rotation === rotation && cached.flipX === flipX && cached.flipY === flipY) {
+    return cached.canvas;
+  }
+
+  const [width, height] = rotatedArtworkSize(piece);
+  const image = document.createElement("canvas");
+  const density = Math.max(art.width / piece.width, art.height / piece.height);
+  image.width = Math.max(1, Math.ceil(width * density - 1e-8));
+  image.height = Math.max(1, Math.ceil(height * density - 1e-8));
+  const context = image.getContext("2d");
+  context.translate(image.width / 2, image.height / 2);
+  context.scale(image.width / width, image.height / height);
+  context.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+  context.rotate(rotation);
+  context.drawImage(art, -piece.width / 2, -piece.height / 2, piece.width, piece.height);
+  artworkTransforms.set(piece, { art, rotation, flipX, flipY, canvas: image });
+  return image;
+}
+
 function frameArtworkSize(piece) {
   if (piece.frameOnly && piece.art === paperBacking) {
     return [frame.width - frame.rim * 2, frame.height - frame.rim * 2];
   }
-  return [piece.width, piece.height];
+  return rotatedArtworkSize(piece);
 }
 
 function dimensions(piece) {
@@ -299,7 +341,7 @@ function dimensions(piece) {
     return [(frame.width + 24) * scale, (frame.height + 24) * scale];
   }
   const scale = piece.sticker ? piece.scale : placement(piece).scale;
-  const [width, height] = mode === "frame" && !piece.sticker ? frameArtworkSize(piece) : [piece.width, piece.height];
+  const [width, height] = mode === "frame" && !piece.sticker ? frameArtworkSize(piece) : rotatedArtworkSize(piece);
   return [width * scale, height * scale];
 }
 
@@ -357,20 +399,22 @@ function baseThickness() {
   return base.material === "paper" ? paperBaseThickness : base.thickness;
 }
 
-function drawBase(target, pixelWidth, pixelHeight, camera, ray) {
+function drawBase(target, pixelWidth, pixelHeight, camera, ray, exporting) {
   const { width, depth, art, material } = base;
   const thickness = baseThickness();
   const finish = surfaceMaterials[material];
-  target.save();
-  target.transform(...camera.ground(thickness));
-  target.translate(7, -8);
-  target.scale(width / 2, depth / 2);
-  const shadow = target.createRadialGradient(0, 0, .48, 0, 0, 1.16);
-  shadow.addColorStop(0, "#34493269");
-  shadow.addColorStop(1, "#34493200");
-  target.fillStyle = shadow;
-  target.fillRect(-1.17, -1.17, 2.34, 2.34);
-  target.restore();
+  if (!exporting) {
+    target.save();
+    target.transform(...camera.ground(thickness));
+    target.translate(7, -8);
+    target.scale(width / 2, depth / 2);
+    const shadow = target.createRadialGradient(0, 0, .48, 0, 0, 1.16);
+    shadow.addColorStop(0, "#34493269");
+    shadow.addColorStop(1, "#34493200");
+    target.fillStyle = shadow;
+    target.fillRect(-1.17, -1.17, 2.34, 2.34);
+    target.restore();
+  }
 
   const image = sceneRenderer?.drawBase(pixelWidth, pixelHeight, camera, { ...base, thickness }, ray);
   if (image) {
@@ -448,7 +492,7 @@ function face(target, points, start, end) {
   polygon(target, points, shade);
 }
 
-function drawFrame(target, width, height, camera, ray, flip) {
+function drawFrame(target, width, height, camera, ray, flip, exporting, effectTime) {
   const { scale, point, matrix } = camera;
   const edgeX = frame.width / 2;
   const edgeY = frame.height / 2;
@@ -460,16 +504,18 @@ function drawFrame(target, width, height, camera, ray, flip) {
   const mouth = rectangle(openingX, openingY, 0, point);
   const rear = rectangle(openingX, openingY, depth, point);
 
-  target.save();
-  target.translate(width / 2 + scale * 11, height / 2 + scale * (edgeY + 12));
-  target.scale(scale * edgeX / 210, scale * .18);
-  const shadow = target.createRadialGradient(0, 0, 20, 0, 0, 239);
-  shadow.addColorStop(0, "#24392c59");
-  shadow.addColorStop(.72, "#24392c40");
-  shadow.addColorStop(1, "#24392c00");
-  target.fillStyle = shadow;
-  target.fillRect(-240, -240, 480, 480);
-  target.restore();
+  if (!exporting) {
+    target.save();
+    target.translate(width / 2 + scale * 11, height / 2 + scale * (edgeY + 12));
+    target.scale(scale * edgeX / 210, scale * .18);
+    const shadow = target.createRadialGradient(0, 0, 20, 0, 0, 239);
+    shadow.addColorStop(0, "#24392c59");
+    shadow.addColorStop(.72, "#24392c40");
+    shadow.addColorStop(1, "#24392c00");
+    target.fillStyle = shadow;
+    target.fillRect(-240, -240, 480, 480);
+    target.restore();
+  }
 
   const frameLayers = projectedLayers();
   const backing = frameLayers.find(layer => layer.key.defaultBacking && layer.z === depth)?.pieces.find(piece =>
@@ -501,7 +547,7 @@ function drawFrame(target, width, height, camera, ray, flip) {
     backing => target.drawImage(backing, 0, 0));
   if (image) {
     if (frameLayers.some(layer => layer.pieces.length)) {
-      drawFrameLayers(target, camera, frameLayers, mouth, ray, flip);
+      drawFrameLayers(target, camera, frameLayers, mouth, ray, flip, effectTime);
       target.save();
       polygon(target, mouth);
       target.clip();
@@ -509,6 +555,7 @@ function drawFrame(target, width, height, camera, ray, flip) {
       target.restore();
     } else {
       target.drawImage(image, 0, 0);
+      drawFrameLayers(target, camera, [], mouth, ray, flip, effectTime);
     }
     return;
   }
@@ -568,7 +615,7 @@ function drawFrame(target, width, height, camera, ray, flip) {
   }
 
   target.restore();
-  drawFrameLayers(target, camera, frameLayers, mouth, ray, flip);
+  drawFrameLayers(target, camera, frameLayers, mouth, ray, flip, effectTime);
 
   for (let index = 0; index < 4; index++) {
     const next = (index + 1) % 4;
@@ -593,7 +640,7 @@ function projectedLayers() {
       const { x } = placement(piece);
       const y = pieceY(piece);
       const [width, height] = dimensions(piece);
-      return { piece, art: piece.art, x: x - width / 2, y: y - height / 2, width, height };
+      return { piece, art: artworkImage(piece), x: x - width / 2, y: y - height / 2, width, height };
     })
   }));
 }
@@ -699,13 +746,42 @@ function drawLitLayer(target, allLayers, index, scale, ray, flip) {
   target.drawImage(layerBuffer, left, top, pixelWidth / pixelScale, pixelHeight / pixelScale);
 }
 
-function drawFrameLayers(target, camera, frameLayers, mouth, ray, flip) {
+function drawFrameLayers(target, camera, frameLayers, mouth, ray, flip,
+  time = reducedMotion.matches ? 0 : performance.now() / 1000) {
   const openingW = frame.width - frame.rim * 2;
   const openingH = frame.height - frame.rim * 2;
+  const loop = typeof time === "object" ? time : null;
+  const copies = loop && (sceneEffect === "snow" || sceneEffect === "foam") ? 3 : 1;
+  const particles = sceneEffect === "none" ? []
+    : sceneEffect === "snow" && loop ? snowLoopParticles
+    : sceneEffect === "foam" ? (loop ? foamLoopParticles : foamByDepth) : particlesByDepth;
+  let nextParticle = 0;
+  function drawParticlesBehind(depth) {
+    while (nextParticle < particles.length && particles[nextParticle].depth * frame.depth >= depth) {
+      const particle = particles[nextParticle++];
+      target.save();
+      target.transform(...camera.matrix(particle.depth * frame.depth));
+      target.beginPath();
+      target.rect(-openingW / 2, -openingH / 2, openingW, openingH);
+      target.clip();
+      if (loop) {
+        // Slow particles trade places each loop. Rain wraps three times per loop.
+        const cycle = sceneEffect === "rain" ? loop.duration / 3 : loop.duration * copies;
+        for (let copy = 0; copy < copies; copy++) {
+          const seconds = loop.seconds + copy * loop.duration;
+          paintEffectParticle(target, sceneEffect, openingW, openingH, seconds, particle, false, cycle);
+        }
+      } else {
+        paintEffectParticle(target, sceneEffect, openingW, openingH, time, particle, false);
+      }
+      target.restore();
+    }
+  }
   target.save();
   polygon(target, mouth);
   target.clip();
   for (let index = frameLayers.length - 1; index >= 0; index--) {
+    drawParticlesBehind(frameLayers[index].z);
     target.save();
     target.transform(...camera.matrix(frameLayers[index].z));
     target.beginPath();
@@ -714,6 +790,7 @@ function drawFrameLayers(target, camera, frameLayers, mouth, ray, flip) {
     drawLitLayer(target, frameLayers, index, camera.scale, ray, flip);
     target.restore();
   }
+  drawParticlesBehind(0);
   target.restore();
 }
 
@@ -729,15 +806,8 @@ function loadSceneRenderer() {
   return sceneRendererLoad;
 }
 
-function draw(target, width, height, exporting = false) {
+function draw(target, width, height, exporting = false, effectTime) {
   const camera = projection(width, height, exporting);
-  if (exporting) {
-    const background = target.createRadialGradient(width * .46, height * .37, 0, width / 2, height / 2, width * .73);
-    background.addColorStop(0, "#faf8e8");
-    background.addColorStop(1, "#dce7d9");
-    target.fillStyle = background;
-    target.fillRect(0, 0, width, height);
-  }
   const ray = lightRay();
   let flip = null;
   if (!exporting && paperFlip && !reducedMotion.matches) {
@@ -746,97 +816,87 @@ function draw(target, width, height, exporting = false) {
     else paperFlip = null;
   }
   if (mode === "frame") {
-    drawFrame(target, width, height, camera, ray, flip);
-    if (sceneEffect !== "none") drawSceneEffect(target, camera);
+    drawFrame(target, width, height, camera, ray, flip, exporting, effectTime);
     drawStickers(target, camera, flip);
-  } else drawGroundedScene(target, width, height, camera, ray, flip);
+  } else drawGroundedScene(target, width, height, camera, ray, flip, exporting);
   if (selected && !exporting) drawSelection(target, camera);
 }
 
-function drawSceneEffect(target, camera) {
-  const width = frame.width - frame.rim * 2;
-  const height = frame.height - frame.rim * 2;
-  const time = reducedMotion.matches ? 0 : performance.now() / 1000;
-  target.save();
-  target.transform(...camera.matrix(0));
-  target.beginPath();
-  target.rect(-width / 2, -height / 2, width, height);
-  target.clip();
-  paintEffectParticles(target, sceneEffect, width, height, time);
-  target.restore();
+function paintEffectParticles(target, effect, width, height, time, count = effectParticles.length, thumbnail = false) {
+  const limit = effect === "foam" ? Math.min(count, 42) : count;
+  for (let index = 0; index < limit; index++) {
+    paintEffectParticle(target, effect, width, height, time, effectParticles[index], thumbnail);
+  }
 }
 
-function paintEffectParticles(target, effect, width, height, time, count = effectParticles.length, thumbnail = false) {
+function paintEffectParticle(target, effect, width, height, time, particle, thumbnail, cycle) {
   const wrap = value => value - Math.floor(value);
   target.lineCap = "round";
   const snowColor = thumbnail ? "99, 86, 59" : "255, 253, 237";
   const rainColor = thumbnail ? "58, 96, 119" : "172, 219, 251";
   const starColor = thumbnail ? "132, 91, 24" : "255, 223, 135";
 
-  for (let i = 0; i < count; i++) {
-    const particle = effectParticles[i];
-    const { x, y, size, speed, phase } = particle;
-    const wobble = Math.sin(time * (1 + speed) + phase);
-    const px = (x - .5) * width;
-    const py = (y - .5) * height;
-    target.beginPath();
+  const { x, y, size, speed, phase } = particle;
+  const periodicAngle = cycle ? time * 2 * Math.PI / cycle : time;
+  const wobble = Math.sin((cycle ? periodicAngle * 2 : time * (1 + speed)) + phase);
+  const px = (x - .5) * width;
+  const py = (y - .5) * height;
+  target.beginPath();
 
-    switch (effect) {
-      case "snow": {
-        const fall = wrap(y + time * (.055 + speed * .09));
-        const drift = px + wobble * (3 + size * 9);
-        target.fillStyle = `rgba(${snowColor}, ${.46 + speed * .5})`;
-        target.arc(drift, (fall - .5) * (height + 12), 1.1 + size * 2.3, 0, Math.PI * 2);
-        target.fill();
-        break;
+  switch (effect) {
+    case "snow": {
+      const fall = wrap(y + time * (cycle ? 1 / cycle : .055 + speed * .09));
+      const drift = px + wobble * (3 + size * 9);
+      target.fillStyle = `rgba(${snowColor}, ${.46 + speed * .5})`;
+      target.arc(drift, (fall - .5) * (height + 12), 1.1 + size * 2.3, 0, Math.PI * 2);
+      target.fill();
+      break;
+    }
+    case "foam": {
+      const rise = wrap(y - time * (cycle ? 1 / cycle : .075 + speed * .08));
+      const cx = px + wobble * 5;
+      const cy = (rise - .5) * (height + 24);
+      const radius = 2.5 + size * 8;
+      target.arc(cx, cy, radius, 0, Math.PI * 2);
+      target.fillStyle = thumbnail ? "rgba(78, 119, 123, .13)" : "rgba(178, 231, 240, .19)";
+      target.fill();
+      target.lineWidth = .8 + size * .5;
+      target.strokeStyle = thumbnail ? "#4e777b" : "rgba(225, 253, 255, .83)";
+      target.stroke();
+      target.beginPath();
+      target.arc(cx - radius * .28, cy - radius * .32, radius * .17, 0, Math.PI * 2);
+      target.fillStyle = "#fff9";
+      target.fill();
+      break;
+    }
+    case "rain": {
+      const fall = wrap(y + time * (cycle ? 1 / cycle : .71 + speed * .65));
+      const cx = (wrap(x - fall * .09) - .5) * width;
+      const cy = (fall - .5) * (height + (cycle ? 64 : 40));
+      target.moveTo(cx + 3 + size * 4, cy - 9 - size * 19);
+      target.lineTo(cx, cy);
+      target.lineWidth = .75 + size;
+      target.strokeStyle = `rgba(${rainColor}, ${.32 + speed * .55})`;
+      target.stroke();
+      break;
+    }
+    case "stardust": {
+      const glow = (wobble + 1) / 2;
+      const cx = px + wobble * 4;
+      const cy = py + Math.cos(periodicAngle + phase) * 6;
+      const radius = .7 + size * (1 + glow * 2.8);
+      target.fillStyle = `rgba(${starColor}, ${.35 + glow * .65})`;
+      if (size < .72) {
+        target.arc(cx, cy, radius * .65, 0, Math.PI * 2);
+      } else {
+        target.moveTo(cx, cy - radius * 1.7);
+        target.quadraticCurveTo(cx + radius * .28, cy - radius * .25, cx + radius, cy);
+        target.quadraticCurveTo(cx + radius * .28, cy + radius * .25, cx, cy + radius * 1.7);
+        target.quadraticCurveTo(cx - radius * .28, cy + radius * .25, cx - radius, cy);
+        target.quadraticCurveTo(cx - radius * .28, cy - radius * .25, cx, cy - radius * 1.7);
       }
-      case "foam": {
-        if (i >= 42) break;
-        const rise = wrap(y - time * (.075 + speed * .08));
-        const cx = px + wobble * 5;
-        const cy = (rise - .5) * (height + 24);
-        const radius = 2.5 + size * 8;
-        target.arc(cx, cy, radius, 0, Math.PI * 2);
-        target.fillStyle = thumbnail ? "rgba(78, 119, 123, .13)" : "rgba(178, 231, 240, .19)";
-        target.fill();
-        target.lineWidth = .8 + size * .5;
-        target.strokeStyle = thumbnail ? "#4e777b" : "rgba(225, 253, 255, .83)";
-        target.stroke();
-        target.beginPath();
-        target.arc(cx - radius * .28, cy - radius * .32, radius * .17, 0, Math.PI * 2);
-        target.fillStyle = "#fff9";
-        target.fill();
-        break;
-      }
-      case "rain": {
-        const fall = wrap(y + time * (.71 + speed * .65));
-        const cx = (wrap(x - fall * .09) - .5) * width;
-        const cy = (fall - .5) * (height + 40);
-        target.moveTo(cx + 3 + size * 4, cy - 9 - size * 19);
-        target.lineTo(cx, cy);
-        target.lineWidth = .75 + size;
-        target.strokeStyle = `rgba(${rainColor}, ${.32 + speed * .55})`;
-        target.stroke();
-        break;
-      }
-      case "stardust": {
-        const glow = (wobble + 1) / 2;
-        const cx = px + wobble * 4;
-        const cy = py + Math.cos(time + phase) * 6;
-        const radius = .7 + size * (1 + glow * 2.8);
-        target.fillStyle = `rgba(${starColor}, ${.35 + glow * .65})`;
-        if (size < .72) {
-          target.arc(cx, cy, radius * .65, 0, Math.PI * 2);
-        } else {
-          target.moveTo(cx, cy - radius * 1.7);
-          target.quadraticCurveTo(cx + radius * .28, cy - radius * .25, cx + radius, cy);
-          target.quadraticCurveTo(cx + radius * .28, cy + radius * .25, cx, cy + radius * 1.7);
-          target.quadraticCurveTo(cx - radius * .28, cy + radius * .25, cx - radius, cy);
-          target.quadraticCurveTo(cx - radius * .28, cy - radius * .25, cx, cy - radius * 1.7);
-        }
-        target.fill();
-        break;
-      }
+      target.fill();
+      break;
     }
   }
 }
@@ -852,8 +912,8 @@ function drawStickers(target, camera, flip) {
   target.restore();
 }
 
-function drawGroundedScene(target, width, height, camera, ray, flip) {
-  drawBase(target, width, height, camera, ray);
+function drawGroundedScene(target, width, height, camera, ray, flip, exporting) {
+  drawBase(target, width, height, camera, ray, exporting);
   for (const layer of visibleLayers()) {
     const z = layerDepth(layer);
     for (const piece of visiblePieces(layer)) {
@@ -881,10 +941,24 @@ function drawGroundedScene(target, width, height, camera, ray, flip) {
 
 const cornerSigns = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
 
+function selectionOffsets(piece) {
+  const angle = (piece.rotation || 0) * artworkRotationDirection(piece);
+  const [width, height] = angle ? [piece.width * placement(piece).scale, piece.height * placement(piece).scale]
+    : dimensions(piece);
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  return cornerSigns.map(([dx, dy]) => {
+    const x = dx * width / 2;
+    const y = dy * height / 2;
+    return [x * cosine - y * sine, x * sine + y * cosine];
+  });
+}
+
 function selectionCorners(camera) {
-  const [w, h] = dimensions(selected);
+  const x = placement(selected).x;
+  const y = pieceY(selected);
   const z = layerDepth(active);
-  return cornerSigns.map(([dx, dy]) => camera.point(placement(selected).x + dx * w / 2, pieceY(selected) + dy * h / 2, z));
+  return selectionOffsets(selected).map(([dx, dy]) => camera.point(x + dx, y + dy, z));
 }
 
 function drawFrameOverflow(target, camera, pixel) {
@@ -902,7 +976,7 @@ function drawFrameOverflow(target, camera, pixel) {
     target.rect(-openingX, -openingY, openingX * 2, openingY * 2);
     target.clip("evenodd");
     target.globalAlpha = .38;
-    target.drawImage(selected.art, x - w / 2, y - h / 2, w, h);
+    target.drawImage(artworkImage(selected), x - w / 2, y - h / 2, w, h);
     target.restore();
   }
 
@@ -936,6 +1010,17 @@ function drawFrameOverflow(target, camera, pixel) {
   target.restore();
 }
 
+function rotationHandle(corners) {
+  const [left, right, bottomRight, bottomLeft] = corners;
+  const x = (left[0] + right[0]) / 2;
+  const y = (left[1] + right[1]) / 2;
+  const dx = x - (bottomRight[0] + bottomLeft[0]) / 2;
+  const dy = y - (bottomRight[1] + bottomLeft[1]) / 2;
+  const distance = 24 * canvas.width / canvas.clientWidth / Math.hypot(dx, dy);
+  return { x, y, handleX: x + dx * distance, handleY: y + dy * distance,
+    angle: Math.atan2(dx, -dy) };
+}
+
 function drawSelection(target, camera) {
   const pixel = canvas.width / canvas.clientWidth;
   if (mode === "frame" && !selected.sticker) drawFrameOverflow(target, camera, pixel);
@@ -947,6 +1032,28 @@ function drawSelection(target, camera) {
   target.strokeStyle = "#f1f8df";
   target.stroke();
   target.restore();
+  if (canTransformArtwork(selected)) {
+    const { x, y, handleX, handleY, angle } = rotationHandle(corners);
+    target.beginPath();
+    target.moveTo(x, y);
+    target.lineTo(handleX, handleY);
+    target.strokeStyle = "#274337";
+    target.lineWidth = pixel;
+    target.stroke();
+    target.beginPath();
+    target.arc(handleX, handleY, 8 * pixel, 0, 2 * Math.PI);
+    target.fillStyle = "#f1f8df";
+    target.fill();
+    target.stroke();
+    target.save();
+    target.translate(handleX, handleY);
+    target.rotate(angle);
+    target.beginPath();
+    target.arc(0, 0, 4 * pixel, -.7, 4.3);
+    target.lineTo(-4 * pixel, -5 * pixel);
+    target.stroke();
+    target.restore();
+  }
   for (const [cx, cy] of corners) {
     target.beginPath();
     target.arc(cx, cy, 5 * pixel, 0, Math.PI * 2);
@@ -1040,6 +1147,7 @@ function refresh(rebuildLayerRows = true) {
   if (rebuildLayerRows) $("layers").replaceChildren(...available.map(layerRow));
   else available.forEach((layer, i) => syncLayerRow($("layers").children[i], layer));
   $("settings").hidden = !selected || editingStickers;
+  $("artwork-transform").hidden = !canTransformArtwork(selected);
   $("delete-sticker").hidden = !selected || !editingStickers;
   if (selected) {
     syncScale();
@@ -1052,10 +1160,11 @@ function thumbnail(piece) {
   if (!piece.thumbnail) {
     const thumb = document.createElement("canvas");
     thumb.width = thumb.height = 42;
-    const ratio = 42 / Math.max(piece.width, piece.height);
-    const width = piece.width * ratio;
-    const height = piece.height * ratio;
-    thumb.getContext("2d").drawImage(piece.art, (42 - width) / 2, (42 - height) / 2, width, height);
+    const [artWidth, artHeight] = rotatedArtworkSize(piece);
+    const ratio = 42 / Math.max(artWidth, artHeight);
+    const width = artWidth * ratio;
+    const height = artHeight * ratio;
+    thumb.getContext("2d").drawImage(artworkImage(piece), (42 - width) / 2, (42 - height) / 2, width, height);
     piece.thumbnail = thumb.toDataURL();
   }
   return piece.thumbnail;
@@ -1066,7 +1175,11 @@ function syncLayerRow(entry, layer) {
   entry.querySelector(".row").setAttribute("aria-pressed", String(isActive));
   const dock = entry.querySelector(".layer-dock");
   visiblePieces(layer).forEach((piece, index) => {
-    dock.children[index].setAttribute("aria-pressed", String(isActive && piece === selected));
+    const card = dock.children[index];
+    card.setAttribute("aria-pressed", String(isActive && piece === selected));
+    const image = card.querySelector("img");
+    const source = thumbnail(piece);
+    if (image.getAttribute("src") !== source) image.src = source;
   });
 }
 
@@ -1293,8 +1406,8 @@ async function reset(scene, confirmChanges = true) {
     backingLayer
   ];
   sceneTitle = "我的场景";
+  mode = "frame";
   if (scene === "example") {
-    mode = "frame";
     sceneTitle = "纸盒剧场";
     Object.assign(frame, { width: 660, height: 244, depth: 84, color: "#252524" });
     customFrameColors.paper = frame.color;
@@ -1309,7 +1422,7 @@ async function reset(scene, confirmChanges = true) {
       updateHistoryButtons();
     });
   }
-  view = { ...views[mode].angled };
+  view = { ...views.frame[clearing ? "front" : "angled"] };
   gesture = null;
   active = lastSceneLayer = layers[0];
   selected = null;
@@ -1407,8 +1520,9 @@ function constrainBasePiece(piece, x, layer) {
   const reach = base.shape === "oval"
     ? Math.sqrt(1 - (.68 * (2 * layer.position - 1)) ** 2) : .88;
   const halfWidth = base.width * reach / 2 - 8;
-  piece.scale = clamp(piece.scale, .15, Math.min(2.5, halfWidth * 2 / piece.width));
-  const bound = Math.max(0, halfWidth - piece.width * piece.scale / 2);
+  const [width] = rotatedArtworkSize(piece);
+  piece.scale = clamp(piece.scale, .15, Math.min(2.5, halfWidth * 2 / width));
+  const bound = Math.max(0, halfWidth - width * piece.scale / 2);
   piece.x = clamp(x, -bound, bound);
 }
 
@@ -1586,7 +1700,7 @@ function imageMask(piece) {
     const mask = document.createElement("canvas");
     mask.width = mask.height = 96;
     const context = mask.getContext("2d", { willReadFrequently: true });
-    context.drawImage(piece.art, 0, 0, 96, 96);
+    context.drawImage(artworkImage(piece), 0, 0, 96, 96);
     piece.mask = context.getImageData(0, 0, 96, 96).data;
   }
   return piece.mask;
@@ -1671,14 +1785,27 @@ canvas.addEventListener("pointerdown", event => {
   const position = coordinates(event);
   const camera = projection(canvas.width, canvas.height);
   if (selected) {
-    const distances = selectionCorners(camera).map(([x, y]) => Math.hypot(position.x - x, position.y - y));
+    const corners = selectionCorners(camera);
+    if (canTransformArtwork(selected)) {
+      const handle = rotationHandle(corners);
+      if (Math.hypot(position.x - handle.handleX, position.y - handle.handleY) <= 12 * canvas.width / canvas.clientWidth) {
+        const z = layerDepth(active);
+        const center = { x: placement(selected).x, y: pieceY(selected) };
+        const local = camera.local(position.x, position.y, z);
+        gesture = { id: event.pointerId, piece: selected, z, camera, rotation: {
+          center, start: Math.atan2(local.y - center.y, local.x - center.x),
+          angle: selected.rotation || 0, placement: { ...placement(selected) }
+        } };
+        return;
+      }
+    }
+    const distances = corners.map(([x, y]) => Math.hypot(position.x - x, position.y - y));
     const closest = Math.min(...distances);
     if (closest <= 12 * canvas.width / canvas.clientWidth) {
       const z = layerDepth(active);
       const local = camera.local(position.x, position.y, z);
-      const signs = cornerSigns[distances.indexOf(closest)];
-      const [w, h] = dimensions(selected);
-      const corner = [w * signs[0] / 2, h * signs[1] / 2 + (mode === "base" ? pieceY(selected) : 0)];
+      const [dx, dy] = selectionOffsets(selected)[distances.indexOf(closest)];
+      const corner = [dx, dy + (mode === "base" && !selected.sticker ? pieceY(selected) : 0)];
       gesture = { id: event.pointerId, piece: selected, z, camera, resize: { local, corner, scale: placement(selected).scale } };
       return;
     }
@@ -1707,7 +1834,21 @@ canvas.addEventListener("pointermove", event => {
   if (gesture.id !== event.pointerId) return;
   const position = coordinates(event);
   const camera = projection(canvas.width, canvas.height);
-  if (gesture.resize) {
+  if (gesture.rotation) {
+    const { piece, rotation, z } = gesture;
+    const local = camera.local(position.x, position.y, z);
+    const { center, start } = rotation;
+    const angle = Math.atan2(local.y - center.y, local.x - center.x) - start;
+    const next = normalizedArtworkAngle(rotation.angle + artworkRotationDirection(piece) * angle);
+    if (next !== (piece.rotation || 0)) {
+      if (!gesture.recorded) {
+        remember();
+        gesture.recorded = true;
+      }
+      updateArtworkTransform(piece, { rotation: next }, rotation.placement);
+      syncScale();
+    }
+  } else if (gesture.resize) {
     const { local, corner, scale } = gesture.resize;
     const current = camera.local(position.x, position.y, gesture.z);
     const [dx, dy] = corner;
@@ -1728,6 +1869,7 @@ canvas.addEventListener("pointermove", event => {
 });
 
 canvas.addEventListener("lostpointercapture", () => {
+  if (gesture?.rotation && gesture.recorded) choose(active, selected, false);
   gesture = null;
   render();
 });
@@ -1927,6 +2069,9 @@ $("replacement").onchange = async event => {
       keepStickerAttached(replacement);
     } else {
       if (original.frameOnly) replacement.frameOnly = true;
+      replacement.rotation = original.rotation;
+      replacement.flipX = original.flipX;
+      replacement.flipY = original.flipY;
       constrainBasePiece(replacement, original.x, layer);
       if (original.frame) {
         replacement.frame = { ...original.frame };
@@ -1951,6 +2096,38 @@ function resizePiece(piece, scale) {
   const position = placement(piece);
   position.scale = scale;
   movePiece(piece, position.x, position.y);
+}
+
+function normalizedArtworkAngle(angle) {
+  const turn = Math.PI * 2;
+  return (angle % turn + turn) % turn;
+}
+
+function artworkRotationDirection(piece) {
+  return Boolean(piece.flipX) === Boolean(piece.flipY) ? 1 : -1;
+}
+
+function updateArtworkTransform(piece, transform, previous = { ...placement(piece) }) {
+  Object.assign(piece, transform);
+  delete piece.mask;
+  delete piece.foot;
+  delete piece.thumbnail;
+  placement(piece).scale = previous.scale;
+  movePiece(piece, previous.x, previous.y);
+}
+
+for (const button of $("artwork-transform").querySelectorAll("button")) {
+  button.onclick = () => {
+    if (!canTransformArtwork(selected)) return;
+    stopPaperHover();
+    remember();
+    const axis = button.dataset.transform;
+    const transform = axis === "rotation"
+      ? { rotation: normalizedArtworkAngle((selected.rotation || 0) + artworkRotationDirection(selected) * Math.PI / 2) }
+      : { [axis]: !selected[axis] };
+    updateArtworkTransform(selected, transform);
+    choose(active, selected, false);
+  };
 }
 
 $("scale").oninput = event => {
@@ -1993,23 +2170,143 @@ for (const button of document.querySelectorAll("[data-view]")) {
   };
 }
 
-$("export").onclick = async () => {
-  await Promise.all([exampleLoad, loadSceneRenderer()]);
-  const fileName = `${sceneTitle}-${mode === "base" ? "底板" : "外框"}-2.5D.png`;
+let exportInProgress = false;
+
+function nextFrameRatio() {
+  return frame.width * 16 === frame.height * 9 ? [3, 4] : [9, 16];
+}
+
+$("frame-ratio").onclick = () => {
+  if (mode !== "frame") return;
+  const [wide, tall] = nextFrameRatio();
+  const widthRange = $("frame-width");
+  const heightRange = $("frame-height");
+  const units = clamp(Math.round(frame.height / tall),
+    Math.ceil(Math.max(widthRange.min / wide, heightRange.min / tall)),
+    Math.floor(Math.min(widthRange.max / wide, heightRange.max / tall)));
+  if (frame.width === wide * units && frame.height === tall * units) return;
+  remember();
+  frame.width = wide * units;
+  frame.height = tall * units;
+  fitFrameContents();
+  refreshFrame();
+  render();
+};
+
+function closeExportForEdit() {
+  const actions = $("export").closest(".scene-actions");
+  if (!actions.classList.contains("is-exporting")) return;
+  toggleExportActions(false, false);
+}
+
+function toggleExportActions(open, moveFocus = true) {
+  $("scene-edit-actions").inert = open;
+  $("scene-export-actions").inert = !open;
+  $("export").closest(".scene-actions").classList.toggle("is-exporting", open);
+  if (moveFocus) $(open ? "download-png" : "export").focus();
+}
+
+$("workspace").addEventListener("input", closeExportForEdit, true);
+canvas.addEventListener("pointerdown", closeExportForEdit, true);
+
+$("export").onclick = () => toggleExportActions(true);
+$("cancel-export").onclick = () => toggleExportActions(false);
+
+function modelCropBounds({ data, width, height }) {
+  let left = width;
+  let top = height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] < exportAlphaThreshold) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (right < left) throw new Error("Empty model");
+  return { left, top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+function cropModelPng(source) {
+  const { width, height } = source;
+  const pixels = source.getContext("2d").getImageData(0, 0, width, height);
+  // Ignore nearly invisible edge pixels when finding the crop, while retaining
+  // the original antialiasing and transparency inside the exported bounds.
+  const crop = modelCropBounds(pixels);
+  const cropped = document.createElement("canvas");
+  cropped.width = crop.width;
+  cropped.height = crop.height;
+  cropped.getContext("2d").drawImage(source, crop.left, crop.top, crop.width, crop.height,
+    0, 0, crop.width, crop.height);
+  return cropped;
+}
+
+async function downloadScene(format) {
+  if (exportInProgress) return;
+  exportInProgress = true;
   const output = document.createElement("canvas");
-  output.width = output.height = 1600;
-  draw(output.getContext("2d"), output.width, output.height, true);
-  output.toBlob(blob => {
-    if (!blob) { notify("图片导出失败，请重试"); return; }
+  output.width = format === "capture" ? 720 : 1600;
+  output.height = format === "capture" ? 960 : 1600;
+  const context = output.getContext("2d", { willReadFrequently: format === "gif" });
+  const { width, height } = output;
+  try {
+    await Promise.all([exampleLoad, loadSceneRenderer()]);
+    let blob;
+    let result = output;
+    const durationSeconds = 3;
+    if (format === "gif") {
+      const framesPerSecond = 10;
+      const animated = mode === "frame" && sceneEffect !== "none" && !reducedMotion.matches;
+      const frameCount = animated ? framesPerSecond * durationSeconds : 1;
+      const frames = [];
+      let crop;
+      for (let index = 0; index < frameCount; index++) {
+        context.clearRect(0, 0, width, height);
+        const seconds = index / framesPerSecond;
+        const effectTime = animated ? { seconds, duration: durationSeconds } : seconds;
+        draw(context, width, height, true, effectTime);
+        // Effects stay within the stationary outer frame. Crop before storing each frame.
+        crop ??= modelCropBounds(context.getImageData(0, 0, width, height));
+        frames.push(context.getImageData(crop.left, crop.top, crop.width, crop.height).data);
+      }
+      result = crop;
+      blob = encodeSceneGif(result.width, result.height, frames,
+        animated ? 100 / framesPerSecond : durationSeconds * 100);
+    } else {
+      if (format === "capture") {
+        const scale = Math.min(width / canvas.width, height / canvas.height);
+        const previewWidth = canvas.width * scale;
+        const previewHeight = canvas.height * scale;
+        context.drawImage(canvas, (width - previewWidth) / 2, (height - previewHeight) / 2, previewWidth, previewHeight);
+      } else {
+        draw(context, width, height, true);
+      }
+      result = cropModelPng(output);
+      blob = await new Promise(resolve => result.toBlob(resolve, "image/png"));
+    }
+    if (!blob) throw new Error("Empty export");
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
+    const suffix = format === "capture" ? "截图" : "贴边裁切";
     link.href = url;
-    link.download = fileName;
+    link.download = `${sceneTitle}-${mode === "base" ? "底板" : "外框"}-${suffix}.${format === "gif" ? "gif" : "png"}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    notify("已生成 1600 × 1600 PNG");
-  }, "image/png");
-};
+    notify(`已生成 ${result.width} × ${result.height} ${format === "gif" ? `GIF（${durationSeconds} 秒）` : "PNG"}`);
+  } catch (error) {
+    console.error(error);
+    notify("图片导出失败，请重试");
+  } finally {
+    exportInProgress = false;
+  }
+}
+
+$("download-png").onclick = () => downloadScene("png");
+$("download-gif").onclick = () => downloadScene("gif");
+$("capture-scene").onclick = () => downloadScene("capture");
 
 const sceneEffects = [
   ["none", "无特效"],
@@ -2096,7 +2393,15 @@ function fitFrameContents() {
   if (selected) syncScale();
 }
 
+function refreshFrameRatio() {
+  const ratio = nextFrameRatio().join(":");
+  const button = $("frame-ratio");
+  button.textContent = ratio;
+  button.setAttribute("aria-label", `切换为 ${ratio} 外框`);
+}
+
 function refreshFrame() {
+  refreshFrameRatio();
   $("frame-material").value = frame.material;
   $("frame-color").value = frame.color;
   for (const key of frameInputs) {
@@ -2111,7 +2416,8 @@ for (const key of frameInputs) {
     rememberInput(event);
     frame[key] = Number(event.target.value);
     if (key !== "depth") fitFrameContents();
-    refreshFrame();
+    syncRangeControl(event.target);
+    refreshFrameRatio();
     render();
   };
 }
@@ -2235,6 +2541,7 @@ function refreshMode() {
   const grounded = mode === "base";
   $("base-panel").hidden = !grounded;
   $("frame-panel").hidden = grounded;
+  $("frame-ratio").hidden = grounded;
   refreshSceneEffects();
   canvas.setAttribute("aria-label", grounded ? "场景预览。可点击各图层的素材，选中后沿底板左右移动。" :
     "场景预览。可点击各图层的素材，选中后可上下左右移动，支持方向键微调。");
@@ -2308,6 +2615,7 @@ function syncRangeControl(range) {
   range.style.setProperty("--range-progress", progress);
 
   const display = range.nextElementSibling;
+  if (!display?.matches(".range-value, output")) return;
   const number = display.querySelector("input[type=number]");
   if (number) {
     number.min = range.min;
@@ -2322,7 +2630,7 @@ function syncRangeControl(range) {
 
 for (const range of document.querySelectorAll('input[type="range"]')) {
   syncRangeControl(range);
-  const number = range.nextElementSibling.querySelector("input[type=number]");
+  const number = range.nextElementSibling?.querySelector("input[type=number]");
   if (!number) continue;
 
   number.addEventListener("blur", () => {

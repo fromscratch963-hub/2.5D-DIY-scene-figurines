@@ -6,9 +6,10 @@
 <meta name="description" content="用前后错落的图片，布置属于你的微缩场景。">
 <title>夹心饼干盒 · 2.5D 场景工坊</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/coin-favicon.svg?v=2">
-<link rel="stylesheet" href="style.css?v=empty-asset-library">
+<link rel="stylesheet" href="style.css?v=artwork-transforms">
 <script defer src="art.js?v=independent-base-shape"></script>
-<script defer src="app.js?v=empty-asset-library"></script>
+<script defer src="gif.js?v=full-resolution"></script>
+<script defer src="app.js?v=rotated-selection"></script>
 </head>
 <body>
 <header class="bar">
@@ -101,7 +102,7 @@
         <div class="edit-actions" role="group" aria-label="编辑操作">
           <button id="undo" title="撤销 (⌘/Ctrl + Z)" aria-keyshortcuts="Meta+Z Control+Z" disabled>撤销</button>
           <button id="redo" title="恢复 (⌘/Ctrl + Shift + Z 或 Ctrl + Y)" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" disabled>恢复</button>
-          <button id="export" class="primary"><span aria-hidden="true">↓</span> 下载 PNG</button>
+          <button id="frame-ratio" aria-label="切换为 3:4 外框">3:4</button>
         </div>
       </div>
       <canvas id="scene" aria-describedby="stage-hint" width="720" height="640" tabindex="0" aria-label="场景预览。点击任意可见素材，拖动素材沿底板左右移动，拖动选框四角缩放，拖动空白旋转视角。选中素材后可用左右方向键微调。"></canvas>
@@ -155,9 +156,9 @@
           <input id="base-file" type="file" accept="image/*" hidden>
         </div>
         <div class="base-size">
-          <label for="base-width">宽度</label><input id="base-width" type="range" min="240" max="660" value="500"><span class="range-value" data-unit=""><input type="number" aria-label="宽度" value="500"></span>
-          <label for="base-depth">进深</label><input id="base-depth" type="range" min="130" max="450" value="320"><span class="range-value" data-unit=""><input type="number" aria-label="进深" value="320"></span>
-          <label for="base-thickness">厚度</label><input id="base-thickness" type="range" min="4" max="40" value="12"><span class="range-value" data-unit=""><input type="number" aria-label="厚度" value="12"></span>
+          <label for="base-width">底板宽度</label><input id="base-width" type="range" min="240" max="660" value="500">
+          <label for="base-depth">进深</label><input id="base-depth" type="range" min="130" max="450" value="320">
+          <label for="base-thickness">厚度</label><input id="base-thickness" type="range" min="4" max="40" value="12">
         </div>
         <div id="base-library" class="base-library" role="group" aria-label="底板图案">
           <button id="upload-base" aria-label="上传底板图案">上传</button>
@@ -169,10 +170,10 @@
           <label>颜色 <input type="color" id="frame-color" value="#caac83"></label>
         </div>
         <div class="base-size">
-          <label for="frame-width">宽度</label><input id="frame-width" type="range" min="280" max="660" value="482"><span class="range-value" data-unit=""><input type="number" aria-label="宽度" value="482"></span>
-          <label for="frame-height">高度</label><input id="frame-height" type="range" min="220" max="560" value="420"><span class="range-value" data-unit=""><input type="number" aria-label="高度" value="420"></span>
-          <label for="frame-depth">进深</label><input id="frame-depth" type="range" min="30" max="260" value="144"><span class="range-value" data-unit=""><input type="number" aria-label="进深" value="144"></span>
-          <label for="frame-rim">边框粗细</label><input id="frame-rim" type="range" min="8" max="80" value="26"><span class="range-value" data-unit=""><input type="number" aria-label="边框粗细" value="26"></span>
+          <label for="frame-width">外框宽度</label><input id="frame-width" type="range" min="280" max="660" value="288">
+          <label for="frame-height">外框高度</label><input id="frame-height" type="range" min="220" max="560" value="512">
+          <label for="frame-depth">进深</label><input id="frame-depth" type="range" min="30" max="260" value="144">
+          <label for="frame-rim">边框粗细</label><input id="frame-rim" type="range" min="8" max="80" value="26">
         </div>
         <div class="sticker-section">
           <details class="library-disclosure" open>
@@ -219,7 +220,12 @@
       </section>
       <section class="panel contents">
         <div id="settings" hidden>
-          <div class="scale" id="piece-scale"><label for="scale">大小</label><input id="scale" type="range" min="15" max="250" value="100"><span class="range-value" data-unit="%"><input type="number" aria-label="大小（百分比）" value="100"></span></div>
+          <div class="scale" id="piece-scale">
+            <div class="artwork-transform" id="artwork-transform" role="group" aria-label="素材变换" hidden>
+              <button type="button" data-transform="rotation" aria-label="顺时针旋转 90 度" title="顺时针旋转 90 度"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a8 8 0 0 1 14-3l2 2m0-5v5h-5M11 9l7 7-7 7-7-7z"/></svg></button>
+              <button type="button" data-transform="flipX" aria-label="水平翻转" title="水平翻转"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 6l6 6-6 6zM21 6l-6 6 6 6z"/></svg></button>
+              <button type="button" data-transform="flipY" aria-label="垂直翻转" title="垂直翻转"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M6 3l6 6 6-6zM6 21l6-6 6 6z"/></svg></button>
+            </div><label for="scale">大小</label><input id="scale" type="range" min="15" max="250" value="100"><span class="range-value" data-unit="%"><input type="number" aria-label="大小（百分比）" value="100"></span></div>
         </div>
         <details id="paper-asset-library" class="library-disclosure asset-library" open>
           <summary aria-label="素材库">
@@ -230,7 +236,18 @@
         </details>
       </section>
     </div>
-    <div class="scene-actions"><button id="blank">清空</button><button id="example">载入示例</button></div>
+    <div class="scene-actions">
+      <div class="scene-action-window">
+        <div class="scene-action-track">
+          <div class="scene-action-row" id="scene-edit-actions">
+            <button id="blank">清空</button><button id="example">载入示例</button><button id="export">导出</button>
+          </div>
+          <div class="scene-action-row" id="scene-export-actions" inert>
+            <button id="download-png">下载PNG</button><button id="download-gif">下载GIF</button><button id="capture-scene">截图</button><button id="cancel-export">取消</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </aside>
 </main>
 <div id="status" role="status"></div>
