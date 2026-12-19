@@ -2,7 +2,9 @@
 
 ## Project Structure
 
-This repository is a browser app with no build step. `index.html` defines the interface, `style.css` contains layout and styling, `app.js` implements editing, history, and Canvas 2D composition, `gif.js` encodes GIF exports with a scene-derived shared palette, and `art.js` creates the example scene, base presets, and surface finishes. `frame-renderer.js` renders the outer frame and base plate with the locally vendored Three.js r180 modules in `vendor/three`. Keep the Three.js license alongside the vendored modules. Built-in paper diorama artwork and its generation prompt live in `assets/paper-diorama/`.
+The website runs directly from the repository with no build step. `index.html` defines the interface, `style.css` contains layout and styling, `app.js` implements editing, history, and Canvas 2D composition, `gif.js` encodes GIF exports with a scene-derived shared palette, and `art.js` creates the example scene, base presets, and surface finishes. `frame-renderer.js` renders the outer frame and base plate with the locally vendored Three.js r180 modules in `vendor/three`. Keep the Three.js license alongside the vendored modules. Built-in paper diorama artwork and its generation prompt live in `assets/paper-diorama/`.
+
+`minitool/` contains the Xiaohongshu version. Its build stages the shared website sources and artwork, adds the phone layout and container adapters, and transpiles the offline JavaScript for ES2017 and Chrome 61. Keep shared editing, history, drawing, and sound logic in the root source files. The mini tool uses the shared Canvas 2D rendering path and the Xiaohongshu bridge for saving exports to Photos.
 
 ## Run Locally
 
@@ -14,6 +16,16 @@ python3 -m http.server 8000
 
 Open `http://localhost:8000/`. For the loopback-only preview on port 8768, run `python3 -m http.server 8768 --bind 127.0.0.1`. No package installation or build step is required. Stop the server with Ctrl+C.
 
+Build the offline mini tool and start the local workbench with Node.js 20+ and the installed `redapp` CLI.
+
+```sh
+npm install --prefix minitool
+npm run --prefix minitool build
+redapp dev --dir ./minitool/dist --agent
+```
+
+Open the workbench URL returned by `redapp`. Rebuild after changing shared sources or mini tool files. The build writes `minitool/dist/` and `minitool/cookie-box-minitool.zip`. Keep the package self-contained with `index.html` at its root and use relative paths for all assets.
+
 ## Code Style
 
 Use plain JavaScript, HTML, and CSS without adding a framework or dependencies for small changes. Follow the existing two-space indentation, semicolon-terminated JavaScript, double-quoted strings, and descriptive camelCase names. Keep interface labels in Chinese to match the current app. Put procedural scene artwork and presets in `art.js`, interaction and editor state in `app.js`, image assets in `assets/`, and presentation rules in `style.css`. Preserve the existing script load order: `art.js` provides scene functions used by `app.js`.
@@ -22,17 +34,27 @@ Use plain JavaScript, HTML, and CSS without adding a framework or dependencies f
 
 - The app is called 「夹心饼干盒」. Build on the 2.5D paper collage metaphor: flat artwork gains depth through layer offsets and occlusion. The interface uses a warm paper yellow background, olive brown controls, and an irregular white paper shape behind the preview (`assets/workspace-paper.svg`). Keep this decorative paper outside the canvas so it does not become part of PNG exports.
 - Keep the title centered with clear space around it. Its SyaoranThenKhung glyph outlines live in `assets/title-glyphs.svg`. The top face sits above and to the left of the rear face. Nearby glyphs rise farther in that direction on hover, creating a wave. Use the same fill on the top and sides and match the side hatching to the edge lines. Respect reduced motion. The browser icon comes from `assets/coin-favicon.svg`.
-- As the pointer passes over the title, play one short cork pop for each rising glyph. Put an icon-only sound toggle in the top-right of the site header using the same raised button style as the editor actions. Sound starts enabled and the toggle controls both the title and the paper sounds. Try to play on hover when the browser permits it, with regular page interaction available to unlock audio.
+- As the pointer passes over the title, play one short cork pop for each rising glyph. Put an icon-only sound toggle in the top-right of the site header using the same raised button style as the editor actions. Sound starts enabled and the toggle controls title, paper, rotation, and button sounds. Play short alternating 「铥」 ticks while the scene view rotates, with a minimum angle change and a minimum interval. Play one short low 「踏」 on activation of an enabled raised button. Try to play on hover when the browser permits it, with regular page interaction available to unlock audio.
 - Use the title's cream fill, brown outlines, and diagonal hatching for the raised buttons. Apply this style to the preview buttons and sidebar action buttons. Sidebar tabs and choice controls stay flat. Raised buttons move down and right until the face meets the rear outline. Disabled actions retain their thickness and use the muted palette.
 - On desktop, keep the preview on the left and editing controls on the right. Use a top tab bar for 「样式」「素材」「场景」 and keep layer controls and artwork together under 「素材」. Keep the panel background integrated with the page below the tab bar. Let long tab contents scroll within the desktop sidebar so the tab bar and scene actions stay accessible.
-- Use the SyaoranThenKhung SVG glyphs in `assets/editor-tabs.svg` for the editor tabs, mode switch, and smaller 「外框贴纸」 and 「素材库」 titles. Idle tab labels are solid brown. Hovered, pressed, and selected labels have cream interiors and `#E26830` outlines. Hover and press show the corresponding orange hand-drawn artwork. When the pointer moves between tabs, the outgoing artwork fades as the incoming artwork enters. The selected label keeps its outline after the pointer leaves. 「场景」 uses its two hover and press illustrations.
+- Use the SyaoranThenKhung SVG glyphs in `assets/editor-tabs.svg` for the editor tabs, mode switch, and smaller 「外框贴纸」 and 「素材库」 titles. Idle tab labels are solid brown. Hovered, pressed, and selected labels have cream interiors and `#E26830` outlines. Hover on an unselected tab shows its orange hover illustration. The selected tab matches its pressed label and illustration after the pointer leaves. Fade artwork between states. 「场景」 uses separate hover and press illustrations.
 - Use smooth hand-drawn divider lines under the tabs and above 「清空」「载入示例」. These two dividers have different curves and share the standard divider color `--line`. Keep them visually distinct from the straight dividers within other sidebar panels.
 - In 「样式」, the selected 「底板」 label has a hand-drawn underline, and the selected 「外框」 label has a hand-drawn outline around it. Use one continuous stroke to slide the underline right and draw the outline, then reverse the same motion when returning to 「底板」. Keep the control width stable when the panel scrolls. Respect reduced motion.
 - Put each material or shape selector after its label. Use cream surfaces, rounded brown borders, and a highlighted checked option in supported browser pickers. Keep the native picker fallback. Preserve the chosen base shape when switching material or artwork presets. In 「底板」, place material and shape first and the four equal artwork cards last, ordered 「上传」「草地」「沙洲」「湖蓝」. In 「外框」, show the sticker library expanded by default with 「上传」 as the first card. Its solid brown title uses a hand-drawn triangle to indicate the open or closed state.
 - List scene layers from back to front in 「素材」, with the foreground at the bottom. Keep layer rows and inline rename fields borderless. Show olive-brown hover and selection fills across the whole row. Use a compact ＋ and six-dot handle on the left with tooltips. Show artwork directly on each row as partially overlapping cards. Raise the hovered card and show its name.
 - Show 「素材库」 expanded by default with the same hand-drawn disclosure triangle as 「外框贴纸」. Leave the area above it free of a straight divider. Keep this library empty. Start with empty scene layers and insert built-in scene artwork only through 「载入示例」. Show the selected artwork’s size slider above the library, with clockwise 90-degree rotation, horizontal flip, and vertical flip to its left.
 - Keep the top tab named 「场景」 and its lighting section named 「光影」. In frame mode, show a matching 「特效」 heading and a library of transparent, round previews with labels below. Offer 「无特效」「下雪」「泡沫」「下雨」「星尘」 as flat choices.
-- Keep 「撤销」「恢复」 and the frame-only ratio switch at the upper right of the preview. The ratio switch names the target preset and toggles between 3:4 and 9:16. Keep zoom, 「正视图」, and projection in the preview footer. Align 「清空」「载入示例」「导出」 left, center, and right in the sidebar footer, with space for the raised right edge. Opening export slides the three actions down and brings in 「下载PNG」「下载GIF」「截图」「取消」. Cancel or resume editing to restore the three scene actions. Respect reduced motion. Let the white work area expand on large displays and stack the preview above the editor at narrow widths.
+- Use arrow icons with accessible names and shortcut tooltips for 「撤销」 and 「恢复」. Center them at the top inside the white preview. Put 「正视图」, projection, and the frame-only ratio switch at the upper right, with the ratio switch rightmost. The ratio switch names the target preset and toggles between 3:4 and 9:16. Place the vertical zoom slider halfway down the right edge inside the white preview, with larger values toward the top.
+- Group 「清空」「载入示例」「导出」 at the center of the sidebar footer, with room for the raised button edges. Opening export slides the three actions down and brings in the centered 「下载PNG」「下载GIF」「截屏」「取消」 row. Cancel or resume editing to restore the scene actions. Respect reduced motion. Let the white work area expand on large displays and stack the preview above the editor at narrow widths.
+
+## Xiaohongshu Interface
+
+- At widths above 760 CSS pixels, share the website layout and controls. This covers the workbench iPad and Desktop modes. Keep the preview on the left and the editor on the right, with native material, shape, and color controls, the vertical zoom slider, and standard layer dragging. Keep touch sorting available on the six-dot handle. Preserve the scene and history across viewport changes.
+- On phones, center the title and align the equally sized sound and undo buttons at the left. Place undo and redo at the upper left of the smooth white paper preview and the view controls at the upper right. Use single-finger artwork manipulation or view rotation on empty canvas. During a pinch, show a temporary right-side vertical zoom meter with the shared paper track, brown handle, and percentage. Fade it out after the gesture.
+- With the detail sheet closed, center 「样式」「素材」「场景」 in three equal columns above the scene actions. Use solid brown glyphs and a hand-drawn divider that spans the row. Opening the sheet hides the main tabs and scene actions. Put the secondary switch and the icon-only close button in the sheet header. The sheet is full-width with rounded top corners and a top shadow.
+- Open each detail sheet at one-third viewport height. An upward swipe expands it to half height only when the active content overflows at the settled one-third height. Synchronize sheet motion and preview resizing, repainting the model throughout. Keep scrollable content reachable and respect reduced motion.
+- Use 「底板／外框」 under 「样式」, 「图层／素材库」 under 「素材」, and 「光影／特效」 under 「场景」. Hide 「特效」 in base mode. Use the same SyaoranThenKhung outline sizing, selected glyph outlines, and hand-drawn underline-to-outline transition for all secondary switches. Keep the lighting direction hint and omit the duplicate phone lighting heading. Open phone dropdowns beside their controls and slide the themed color picker up from the bottom.
+- Preserve the raised buttons' website face, hatching, and down-right press motion, with enough touch feedback time for a quick tap. Swipe across the title to use the website glyph wave and sounds. Start with sound enabled. The first eligible rotation or raised-button activation should play without a prior control tap. Use the same sound toggle to mute all sounds. Support both browser input and the workbench's forwarded touch events.
 
 ## Editor Behavior
 
@@ -60,11 +82,13 @@ There is no automated test or lint setup. For JavaScript edits, run `node --chec
 
 When editing the responsive layout, check a 2560 × 1440 browser viewport, a standard desktop viewport, and the narrow stacked layout. Confirm that the paper preview and sidebar fit, and that preview controls and long tab contents remain reachable. For projection or occlusion changes, switch projections in both base and frame modes, resize a populated frame, and inspect the opening and bottom edge in preview and export.
 
+For mini tool changes, rebuild and verify the offline ZIP and its entry point. Check the local workbench in iPhone, iPad, and Desktop modes. On phones, verify pinch feedback, detail-sheet opening and closing, overflow-dependent expansion, and opening menus while the panel scrolls. Check first-interaction audio in a fresh preview and verify that the sound toggle mutes both rotation and raised-button sounds. Record workbench results separately from Android and iOS device checks.
+
 ## Commits and Pull Requests
 
 Recent commits use short imperative summaries, such as `Build 2.5D scene figurine editor` and `Remove development log from repository`. Continue with concise imperative subjects. Pull requests should explain the user-visible change, list manual checks performed, and include a screenshot for visual changes. Keep generated macOS `._*` metadata files out of commits.
 
-Keep website references, design decisions, and recordings in the local `开发过程日志.md` and `appendix/`. Keep these local reference files out of commits and check the staged file list before committing.
+Keep website references, design decisions, and recordings in the local `开发过程日志.md` and `appendix/`. Keep these local reference files, unused reference assets, `minitool/node_modules/`, `minitool/dist/`, and the generated mini tool ZIP out of commits. Check the staged file list before committing.
 
 ## Scope and Configuration
 

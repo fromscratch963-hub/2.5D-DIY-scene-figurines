@@ -6,10 +6,10 @@
 <meta name="description" content="用前后错落的图片，布置属于你的微缩场景。">
 <title>夹心饼干盒 · 2.5D 场景工坊</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/coin-favicon.svg?v=2">
-<link rel="stylesheet" href="style.css?v=artwork-transforms">
+<link rel="stylesheet" href="style.css?v=raised-button-sound">
 <script defer src="art.js?v=independent-base-shape"></script>
 <script defer src="gif.js?v=full-resolution"></script>
-<script defer src="app.js?v=rotated-selection"></script>
+<script defer src="app.js?v=raised-button-sound"></script>
 </head>
 <body>
 <header class="bar">
@@ -100,24 +100,26 @@
     <div class="stage">
       <div class="stage-header">
         <div class="edit-actions" role="group" aria-label="编辑操作">
-          <button id="undo" title="撤销 (⌘/Ctrl + Z)" aria-keyshortcuts="Meta+Z Control+Z" disabled>撤销</button>
-          <button id="redo" title="恢复 (⌘/Ctrl + Shift + Z 或 Ctrl + Y)" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" disabled>恢复</button>
-          <button id="frame-ratio" aria-label="切换为 3:4 外框">3:4</button>
-        </div>
-      </div>
-      <canvas id="scene" aria-describedby="stage-hint" width="720" height="640" tabindex="0" aria-label="场景预览。点击任意可见素材，拖动素材沿底板左右移动，拖动选框四角缩放，拖动空白旋转视角。选中素材后可用左右方向键微调。"></canvas>
-      <div class="stage-footer">
-        <p id="stage-hint" hidden>拖素材左右移动 · 拖角点缩放 · 拖空白旋转</p>
-        <div class="preview-zoom">
-          <label for="preview-zoom">缩放</label>
-          <input id="preview-zoom" type="range" min="50" max="200" value="100" step="5">
-          <output id="preview-zoom-value" for="preview-zoom">100%</output>
+          <button id="undo" aria-label="撤销" title="撤销 (⌘/Ctrl + Z)" aria-keyshortcuts="Meta+Z Control+Z" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 4 9l5 5M4 9h10a6 6 0 0 1 0 12"/></svg>
+          </button>
+          <button id="redo" aria-label="恢复" title="恢复 (⌘/Ctrl + Shift + Z 或 Ctrl + Y)" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4 5 5-5 5m5-5H10a6 6 0 0 0 0 12"/></svg>
+          </button>
         </div>
         <div class="view-actions" role="group" aria-label="视图与投影">
           <button data-view="front" aria-pressed="false">正视图</button>
           <button id="perspective" title="切换透视投影">透视投影</button>
+          <button id="frame-ratio" aria-label="切换为 3:4 外框">3:4</button>
         </div>
       </div>
+      <canvas id="scene" aria-describedby="stage-hint" width="720" height="640" tabindex="0" aria-label="场景预览。点击任意可见素材，拖动素材沿底板左右移动，拖动选框四角缩放，拖动空白旋转视角。选中素材后可用左右方向键微调。"></canvas>
+      <div class="preview-zoom">
+        <label for="preview-zoom">缩放</label>
+        <input id="preview-zoom" type="range" aria-orientation="vertical" min="50" max="200" value="100" step="5">
+        <output id="preview-zoom-value" for="preview-zoom">100%</output>
+      </div>
+      <p id="stage-hint" hidden>拖素材左右移动 · 拖角点缩放 · 拖空白旋转</p>
     </div>
   </section>
   <aside class="editor-sidebar" aria-label="场景编辑">
@@ -243,7 +245,7 @@
             <button id="blank">清空</button><button id="example">载入示例</button><button id="export">导出</button>
           </div>
           <div class="scene-action-row" id="scene-export-actions" inert>
-            <button id="download-png">下载PNG</button><button id="download-gif">下载GIF</button><button id="capture-scene">截图</button><button id="cancel-export">取消</button>
+            <button id="download-png">下载PNG</button><button id="download-gif">下载GIF</button><button id="capture-scene">截屏</button><button id="cancel-export">取消</button>
           </div>
         </div>
       </div>

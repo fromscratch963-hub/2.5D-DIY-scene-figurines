@@ -1,6 +1,12 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
+const isMiniTool = typeof MINI_TOOL !== "undefined";
+const miniCompactViewport = isMiniTool && matchMedia("(max-width: 760px)");
+
+function useCompactMiniEditor() {
+  return Boolean(miniCompactViewport && miniCompactViewport.matches);
+}
 const canvas = $("scene");
 const ctx = canvas.getContext("2d");
 const presets = basePresets();
@@ -33,6 +39,7 @@ const stickerLayer = { name: "外框贴纸", pieces: [] };
 let selected = null;
 let view = { ...views.frame.front };
 let gesture;
+let pendingRotationSound;
 let hoveredArtwork = null;
 let paperFlip = null;
 const paperFlipDuration = 360;
@@ -564,7 +571,7 @@ function drawFrame(target, width, height, camera, ray, flip, exporting, effectTi
   const finish = surfaceMaterials[material];
   const base = frame.color;
   const texture = material === "paper" ? target.createPattern(paperTile, "repeat") : null;
-  texture?.setTransform(new DOMMatrix().scale(scale));
+  if (texture?.setTransform && typeof DOMMatrix === "function") texture.setTransform(new DOMMatrix().scale(scale));
   const tint = amount => {
     const color = Number.parseInt(base.slice(1), 16);
     const toward = amount < 0 ? 0 : 255;
@@ -795,6 +802,7 @@ function drawFrameLayers(target, camera, frameLayers, mouth, ray, flip,
 }
 
 function loadSceneRenderer() {
+  if (typeof MINI_TOOL !== "undefined") return Promise.resolve();
   if (!sceneRendererLoad) {
     sceneRendererLoad = import("./frame-renderer.js?v=frame-rim").then(({ createSceneRenderer }) => {
       sceneRenderer = createSceneRenderer();
@@ -1016,7 +1024,7 @@ function rotationHandle(corners) {
   const y = (left[1] + right[1]) / 2;
   const dx = x - (bottomRight[0] + bottomLeft[0]) / 2;
   const dy = y - (bottomRight[1] + bottomLeft[1]) / 2;
-  const distance = 24 * canvas.width / canvas.clientWidth / Math.hypot(dx, dy);
+  const distance = (useCompactMiniEditor() ? 32 : 24) * canvas.width / canvas.clientWidth / Math.hypot(dx, dy);
   return { x, y, handleX: x + dx * distance, handleY: y + dy * distance,
     angle: Math.atan2(dx, -dy) };
 }
@@ -1041,7 +1049,7 @@ function drawSelection(target, camera) {
     target.lineWidth = pixel;
     target.stroke();
     target.beginPath();
-    target.arc(handleX, handleY, 8 * pixel, 0, 2 * Math.PI);
+    target.arc(handleX, handleY, (useCompactMiniEditor() ? 10 : 8) * pixel, 0, 2 * Math.PI);
     target.fillStyle = "#f1f8df";
     target.fill();
     target.stroke();
@@ -1056,7 +1064,7 @@ function drawSelection(target, camera) {
   }
   for (const [cx, cy] of corners) {
     target.beginPath();
-    target.arc(cx, cy, 5 * pixel, 0, Math.PI * 2);
+    target.arc(cx, cy, (useCompactMiniEditor() ? 7 : 5) * pixel, 0, Math.PI * 2);
     target.fillStyle = "#f1f8df";
     target.fill();
     target.lineWidth = pixel;
@@ -1067,7 +1075,7 @@ function drawSelection(target, camera) {
 
 function animateSceneEffect(now) {
   effectFrame = 0;
-  if (mode !== "frame" || sceneEffect === "none" || reducedMotion.matches) return;
+  if (document.hidden || mode !== "frame" || sceneEffect === "none" || reducedMotion.matches) return;
   if (now - lastEffectDraw >= 32 && !renderFrame && canvas.width && canvas.height) {
     lastEffectDraw = now;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1076,18 +1084,21 @@ function animateSceneEffect(now) {
   effectFrame = requestAnimationFrame(animateSceneEffect);
 }
 
+if (isMiniTool) document.addEventListener("visibilitychange", render);
+
+function paintPreview() {
+  renderFrame = 0;
+  if (!canvas.width || !canvas.height) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  draw(ctx, canvas.width, canvas.height);
+  if (paperFlip && !reducedMotion.matches) render();
+  if (!effectFrame && mode === "frame" && sceneEffect !== "none" && !reducedMotion.matches) {
+    effectFrame = requestAnimationFrame(animateSceneEffect);
+  }
+}
+
 function render() {
-  if (renderFrame) return;
-  renderFrame = requestAnimationFrame(() => {
-    renderFrame = 0;
-    if (!canvas.width || !canvas.height) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    draw(ctx, canvas.width, canvas.height);
-    if (paperFlip && !reducedMotion.matches) render();
-    if (!effectFrame && mode === "frame" && sceneEffect !== "none" && !reducedMotion.matches) {
-      effectFrame = requestAnimationFrame(animateSceneEffect);
-    }
-  });
+  if (!renderFrame) renderFrame = requestAnimationFrame(paintPreview);
 }
 
 function refreshView() {
@@ -1172,6 +1183,7 @@ function thumbnail(piece) {
 
 function syncLayerRow(entry, layer) {
   const isActive = layer === active;
+  if (isMiniTool) entry.classList.toggle("is-active", isActive);
   entry.querySelector(".row").setAttribute("aria-pressed", String(isActive));
   const dock = entry.querySelector(".layer-dock");
   visiblePieces(layer).forEach((piece, index) => {
@@ -1196,7 +1208,7 @@ function layerRow(layer, index) {
   add.onclick = () => addLayer(layer);
 
   const handle = label("layer-handle", "⠿");
-  handle.draggable = true;
+  handle.draggable = !useCompactMiniEditor();
   handle.setAttribute("aria-hidden", "true");
   handle.ondragstart = event => {
     draggedLayer = layer;
@@ -1232,7 +1244,7 @@ function layerRow(layer, index) {
     item.dataset.layerTip = piece.name;
     item.setAttribute("aria-label", piece.name);
     item.onclick = () => choose(layer, piece === selected ? null : piece, false);
-    item.draggable = true;
+    item.draggable = !useCompactMiniEditor();
     item.ondragstart = event => {
       draggedPiece = { layer, piece };
       event.dataTransfer.effectAllowed = "move";
@@ -1260,6 +1272,7 @@ function layerRow(layer, index) {
   handleTip.append(handle);
   header.append(addTip, handleTip, surface);
   entry.append(header);
+  if (isMiniTool) bindTouchLayerSort(handle, entry, layer);
   syncLayerRow(entry, layer);
   return entry;
 }
@@ -1339,16 +1352,19 @@ function layerDropIndex(y) {
   return index < 0 ? entries.length : index;
 }
 
-$("layers").ondragover = event => {
-  if (!draggedLayer) return;
-  event.preventDefault();
-  event.dataTransfer.dropEffect = "move";
-  const index = layerDropIndex(event.clientY);
+function markLayerDrop(index) {
   const entries = $("layers").children;
   for (const [i, entry] of Array.from(entries).entries()) {
     entry.classList.toggle("drop-before", i === index);
     entry.classList.toggle("drop-after", i === index - 1 && index === entries.length);
   }
+}
+
+$("layers").ondragover = event => {
+  if (!draggedLayer) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  markLayerDrop(layerDropIndex(event.clientY));
 };
 $("layers").ondragleave = event => {
   if ($("layers").contains(event.relatedTarget)) return;
@@ -1357,13 +1373,17 @@ $("layers").ondragleave = event => {
 $("layers").ondrop = event => {
   if (!draggedLayer) return;
   event.preventDefault();
-  const available = visibleLayers();
-  const ordered = [...available].reverse();
-  const from = ordered.indexOf(draggedLayer);
+  const from = visibleLayers().slice().reverse().indexOf(draggedLayer);
   const target = layerDropIndex(event.clientY);
   const to = target > from ? target - 1 : target;
   endLayerDrag();
+  moveLayer(from, to);
+};
+
+function moveLayer(from, to) {
   if (from < 0 || from === to) return;
+  const available = visibleLayers();
+  const ordered = available.slice().reverse();
   remember();
   const [layer] = ordered.splice(from, 1);
   ordered.splice(to, 0, layer);
@@ -1376,7 +1396,7 @@ $("layers").ondrop = event => {
   }
   constrainBaseLayers();
   refresh();
-};
+}
 
 async function reset(scene, confirmChanges = true) {
   if ($("workspace").inert) return;
@@ -1416,6 +1436,7 @@ async function reset(scene, confirmChanges = true) {
       frame: { x: 0, y: 0, scale: 1 }
     });
     $("workspace").inert = true;
+    if (isMiniTool) notify("正在载入纸盒示例…");
     updateHistoryButtons();
     exampleLoad = addExampleCutouts(layers.slice(0, 3), sceneVersion).finally(() => {
       $("workspace").inert = false;
@@ -1439,7 +1460,7 @@ function decodeImage(file) {
     img.onload = () => {
       try {
         const fit = 200 / Math.max(img.naturalWidth, img.naturalHeight);
-        const reduction = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
+        const reduction = Math.min(1, (useCompactMiniEditor() ? 1024 : 2048) / Math.max(img.naturalWidth, img.naturalHeight));
         const art = document.createElement("canvas");
         art.width = Math.max(1, Math.round(img.naturalWidth * reduction));
         art.height = Math.max(1, Math.round(img.naturalHeight * reduction));
@@ -1507,7 +1528,7 @@ async function importFiles(files, layer) {
   if (pieces.length) {
     remember();
     layer.pieces.push(...pieces);
-    if (active === layer) choose(layer, pieces.at(-1));
+    if (active === layer) choose(layer, pieces[pieces.length - 1]);
     else refresh();
   }
   const message = [`已导入 ${pieces.length} 张图片`];
@@ -1780,15 +1801,17 @@ canvas.addEventListener("pointercancel", stopPaperHover);
 canvas.addEventListener("pointerdown", event => {
   if (event.button !== 0 || gesture) return;
   stopPaperHover();
+  pendingRotationSound = null;
   canvas.focus({ preventScroll: true });
   canvas.setPointerCapture(event.pointerId);
   const position = coordinates(event);
   const camera = projection(canvas.width, canvas.height);
+  const handleRadius = useCompactMiniEditor() ? 22 : 12;
   if (selected) {
     const corners = selectionCorners(camera);
     if (canTransformArtwork(selected)) {
       const handle = rotationHandle(corners);
-      if (Math.hypot(position.x - handle.handleX, position.y - handle.handleY) <= 12 * canvas.width / canvas.clientWidth) {
+      if (Math.hypot(position.x - handle.handleX, position.y - handle.handleY) <= handleRadius * canvas.width / canvas.clientWidth) {
         const z = layerDepth(active);
         const center = { x: placement(selected).x, y: pieceY(selected) };
         const local = camera.local(position.x, position.y, z);
@@ -1801,7 +1824,7 @@ canvas.addEventListener("pointerdown", event => {
     }
     const distances = corners.map(([x, y]) => Math.hypot(position.x - x, position.y - y));
     const closest = Math.min(...distances);
-    if (closest <= 12 * canvas.width / canvas.clientWidth) {
+    if (closest <= handleRadius * canvas.width / canvas.clientWidth) {
       const z = layerDepth(active);
       const local = camera.local(position.x, position.y, z);
       const [dx, dy] = selectionOffsets(selected)[distances.indexOf(closest)];
@@ -1821,7 +1844,8 @@ canvas.addEventListener("pointerdown", event => {
       offsetY: hit.local.y - pieceY(hit.piece)
     };
   } else {
-    gesture = { id: event.pointerId, position, view: { ...view } };
+    gesture = { id: event.pointerId, position, view: { ...view }, soundView: { ...view } };
+    void activateInteractionAudio();
     choose(active);
   }
 });
@@ -1863,6 +1887,12 @@ canvas.addEventListener("pointermove", event => {
   } else {
     view.yaw = clamp(gesture.view.yaw + (position.x - gesture.position.x) / camera.scale / 290, -.65, .65);
     view.pitch = clamp(gesture.view.pitch - (position.y - gesture.position.y) / camera.scale / 290, views[mode].min, views[mode].max);
+    if (playRotationTick(gesture.soundView)) {
+      gesture.soundView = { ...view };
+      pendingRotationSound = null;
+    } else if (isMiniTool && event.pointerType === "touch" && soundEnabled && interactionAudio?.state !== "running") {
+      pendingRotationSound = gesture.soundView;
+    }
     refreshView();
   }
   render();
@@ -1885,8 +1915,10 @@ canvas.addEventListener("keydown", event => {
     const step = event.shiftKey ? 10 : 2;
     editPlacement(selected, () => movePiece(selected, placement(selected).x + x * step, pieceY(selected) + y * step));
   } else {
+    const previous = { ...view };
     view.yaw = clamp(view.yaw + x * .055, -.65, .65);
     view.pitch = clamp(view.pitch - y * .055, views[mode].min, views[mode].max);
+    playRotationTick(previous);
     refreshView();
   }
   render();
@@ -1993,6 +2025,10 @@ function refreshBase() {
   baseButtons.forEach((button, index) => {
     button.setAttribute("aria-pressed", String(!base.art && base.name === presets[index].name));
   });
+  if (isMiniTool) {
+    syncMiniSelect($("base-material"));
+    syncMiniSelect($("base-shape"));
+  }
 }
 
 function constrainBaseLayers() {
@@ -2248,8 +2284,9 @@ async function downloadScene(format) {
   if (exportInProgress) return;
   exportInProgress = true;
   const output = document.createElement("canvas");
-  output.width = format === "capture" ? 720 : 1600;
-  output.height = format === "capture" ? 960 : 1600;
+  const exportSize = isMiniTool ? 800 : 1600;
+  output.width = format === "capture" ? 720 : exportSize;
+  output.height = format === "capture" ? 960 : exportSize;
   const context = output.getContext("2d", { willReadFrequently: format === "gif" });
   const { width, height } = output;
   try {
@@ -2262,6 +2299,10 @@ async function downloadScene(format) {
       const animated = mode === "frame" && sceneEffect !== "none" && !reducedMotion.matches;
       const frameCount = animated ? framesPerSecond * durationSeconds : 1;
       const frames = [];
+      if (isMiniTool) {
+        notify("正在生成 GIF…");
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
       let crop;
       for (let index = 0; index < frameCount; index++) {
         context.clearRect(0, 0, width, height);
@@ -2288,17 +2329,23 @@ async function downloadScene(format) {
       blob = await new Promise(resolve => result.toBlob(resolve, "image/png"));
     }
     if (!blob) throw new Error("Empty export");
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    const suffix = format === "capture" ? "截图" : "贴边裁切";
-    link.href = url;
-    link.download = `${sceneTitle}-${mode === "base" ? "底板" : "外框"}-${suffix}.${format === "gif" ? "gif" : "png"}`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-    notify(`已生成 ${result.width} × ${result.height} ${format === "gif" ? `GIF（${durationSeconds} 秒）` : "PNG"}`);
+    const dimensions = `${result.width} × ${result.height} ${format === "gif" ? `GIF（${durationSeconds} 秒）` : "PNG"}`;
+    if (typeof MINI_TOOL !== "undefined") {
+      const saved = await saveMiniToolImage(blob);
+      notify(`${saved ? "已保存到相册" : "已生成预览"} · ${dimensions}`);
+    } else {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const suffix = format === "capture" ? "截图" : "贴边裁切";
+      link.href = url;
+      link.download = `${sceneTitle}-${mode === "base" ? "底板" : "外框"}-${suffix}.${format === "gif" ? "gif" : "png"}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      notify(`已生成 ${dimensions}`);
+    }
   } catch (error) {
     console.error(error);
-    notify("图片导出失败，请重试");
+    notify(isMiniTool ? "保存图片失败，请检查相册权限后重试" : "图片导出失败，请重试");
   } finally {
     exportInProgress = false;
   }
@@ -2351,6 +2398,7 @@ for (const [effect, name] of sceneEffects) {
 
 function refreshSceneEffects() {
   $("frame-effects").hidden = mode !== "frame";
+  if (isMiniTool) syncMiniDetailTabs();
   for (const button of $("effect-library").children) {
     button.setAttribute("aria-pressed", String(button.dataset.effect === sceneEffect));
   }
@@ -2404,6 +2452,10 @@ function refreshFrame() {
   refreshFrameRatio();
   $("frame-material").value = frame.material;
   $("frame-color").value = frame.color;
+  if (isMiniTool) {
+    syncMiniColor();
+    syncMiniSelect($("frame-material"));
+  }
   for (const key of frameInputs) {
     const input = $(`frame-${key}`);
     input.value = frame[key];
@@ -2474,8 +2526,16 @@ function paperAssetUrl(asset) {
 async function loadPaperAsset(asset) {
   if (!asset.art) {
     const image = new Image();
-    image.src = paperAssetUrl(asset);
-    await image.decode();
+    if (image.decode) {
+      image.src = paperAssetUrl(asset);
+      await image.decode();
+    } else {
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = reject;
+        image.src = paperAssetUrl(asset);
+      });
+    }
     asset.art = image;
     asset.width = asset.height * image.naturalWidth / image.naturalHeight;
   }
@@ -2566,9 +2626,9 @@ for (const button of document.querySelectorAll("[data-mode]")) {
   };
 }
 
-const modeIndicator = document.querySelector(".mode-indicator");
-const modeIndicatorPath = modeIndicator.querySelector("path");
-new ResizeObserver(([entry]) => {
+function drawModeIndicator(entry) {
+  const modeIndicator = entry.target;
+  const modeIndicatorPath = modeIndicator.querySelector("path");
   const { width, height } = entry.contentRect;
   if (!width || !height) return;
 
@@ -2598,7 +2658,10 @@ new ResizeObserver(([entry]) => {
   modeIndicator.style.setProperty("--mode-underline", underlineLength);
   modeIndicator.style.setProperty("--mode-capsule", pathLength - travel);
   modeIndicator.style.setProperty("--mode-path-length", pathLength);
-}).observe(modeIndicator);
+}
+
+const modeIndicatorObserver = new ResizeObserver(entries => entries.forEach(drawModeIndicator));
+modeIndicatorObserver.observe(document.querySelector(".mode-indicator"));
 
 $("preview-zoom").addEventListener("input", event => {
   const zoom = event.currentTarget.valueAsNumber;
@@ -2654,14 +2717,17 @@ for (const range of document.querySelectorAll('input[type="range"]')) {
 }
 
 function resizeCanvas() {
-  const ratio = Math.min(devicePixelRatio || 1, 2);
+  const ratio = Math.min(devicePixelRatio || 1, useCompactMiniEditor() ? 1.5 : 2);
   const width = Math.round(canvas.clientWidth * ratio);
   const height = Math.round(canvas.clientHeight * ratio);
   if (canvas.width === width && canvas.height === height) return;
   canvas.width = width;
   canvas.height = height;
   gesture = null;
-  render();
+  if (isMiniTool && active) {
+    cancelAnimationFrame(renderFrame);
+    paintPreview();
+  } else render();
 }
 
 resizeCanvas();
@@ -2679,6 +2745,7 @@ function selectEditorTab(activeTab) {
     $(tab.getAttribute("aria-controls")).hidden = !selected;
   }
   if (activeTab.id !== "structure-tab" && active === stickerLayer) choose(lastSceneLayer);
+  if (isMiniTool) syncMiniDetailTabs();
 }
 
 editorTabs.forEach((tab, index) => {
@@ -2772,7 +2839,7 @@ let interactionOutput;
 let soundEnabled = true;
 let corkPop;
 const liftedLetters = new Set();
-const audioActivation = new AbortController();
+
 
 async function activateInteractionAudio() {
   const AudioContext = window.AudioContext ?? window.webkitAudioContext;
@@ -2799,15 +2866,27 @@ async function activateInteractionAudio() {
       samples[i] = attack * (Math.sin(phase) * .57 * Math.exp(-time * 69) +
         air * .48 * Math.exp(-time * 125));
     }
-    audioActivation.abort();
+    for (const type of ["click", "keydown"]) window.removeEventListener(type, activateInteractionAudio);
   } catch {
     // Browsers can defer audio until a later, qualifying user gesture.
   }
 }
 
 for (const type of ["click", "keydown"]) {
-  window.addEventListener(type, activateInteractionAudio, { signal: audioActivation.signal });
+  window.addEventListener(type, activateInteractionAudio);
 }
+
+if (isMiniTool) {
+  canvas.addEventListener("touchend", async () => {
+    // Touch WebViews may only grant audio activation when the first finger lifts.
+    const previous = pendingRotationSound;
+    pendingRotationSound = null;
+    if (interactionAudio?.state !== "running") await activateInteractionAudio();
+    if (previous) playRotationTick(previous);
+  }, { passive: true });
+  canvas.addEventListener("touchcancel", () => { pendingRotationSound = null; });
+}
+
 
 const soundToggle = $("sound-toggle");
 soundToggle.onclick = () => {
@@ -2815,8 +2894,48 @@ soundToggle.onclick = () => {
   soundToggle.setAttribute("aria-pressed", String(soundEnabled));
   soundToggle.title = soundEnabled ? "关闭音效" : "开启音效";
   if (interactionOutput) interactionOutput.gain.value = soundEnabled ? 1 : 0;
-  if (soundEnabled) void activateInteractionAudio();
+  if (soundEnabled) void playButtonStep();
+  else pendingRotationSound = null;
 };
+
+let buttonStepBuffer;
+
+async function playButtonStep() {
+  if (!soundEnabled) return;
+  if (interactionAudio?.state !== "running") await activateInteractionAudio();
+  if (!soundEnabled || interactionAudio?.state !== "running") return;
+
+  if (!buttonStepBuffer) {
+    const rate = interactionAudio.sampleRate;
+    buttonStepBuffer = interactionAudio.createBuffer(1, Math.ceil(rate * .1), rate);
+    const samples = buttonStepBuffer.getChannelData(0);
+    let phase = 0;
+    let noise = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const time = i / rate;
+      const attack = Math.min(1, time / .002);
+      phase += 2 * Math.PI * (94 + 85 * Math.exp(-time * 100)) / rate;
+      noise += (Math.random() * 2 - 1 - noise) * .32;
+      samples[i] = attack * (.22 * Math.sin(phase) * Math.exp(-time * 56) +
+        .16 * noise * Math.exp(-time * 120));
+    }
+  }
+
+  const step = interactionAudio.createBufferSource();
+  step.buffer = buttonStepBuffer;
+  step.connect(interactionOutput);
+  step.start();
+}
+
+document.addEventListener("click", event => {
+  const button = event.target.closest?.("button:enabled");
+  if (!button || button === soundToggle) return;
+  const touchClick = isMiniTool && consumeMiniButtonTap(button);
+  if ((!event.isTrusted && !touchClick) || !soundEnabled) return;
+  if (getComputedStyle(button).getPropertyValue("--raised-button").trim() === "1") {
+    void playButtonStep();
+  }
+}, true);
 
 function playTitlePop(letter, delay) {
   if (!soundEnabled || !corkPop || interactionAudio.state !== "running") return;
@@ -2830,6 +2949,37 @@ function playTitlePop(letter, delay) {
 }
 
 let paperFlipBuffer;
+let rotationTickBuffer;
+let lastRotationTick = -Infinity;
+let highRotationTick = false;
+
+function playRotationTick(previous) {
+  if (!soundEnabled || interactionAudio?.state !== "running" ||
+      Math.hypot(view.yaw - previous.yaw, view.pitch - previous.pitch) < .035) return false;
+
+  const now = interactionAudio.currentTime;
+  if (now - lastRotationTick < .085) return false;
+  if (!rotationTickBuffer) {
+    const rate = interactionAudio.sampleRate;
+    rotationTickBuffer = interactionAudio.createBuffer(1, Math.ceil(rate * .11), rate);
+    const samples = rotationTickBuffer.getChannelData(0);
+    let phase = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const time = i / rate;
+      phase += 2 * Math.PI * (365 + 190 * Math.exp(-time * 105)) / rate;
+      samples[i] = Math.min(1, time / .002) * Math.exp(-time * 52) *
+        (.15 * Math.sin(phase) + .035 * Math.sin(phase * 2.7));
+    }
+  }
+  const tick = interactionAudio.createBufferSource();
+  tick.buffer = rotationTickBuffer;
+  tick.playbackRate.value = highRotationTick ? 1.08 : .94;
+  tick.connect(interactionOutput);
+  tick.start();
+  highRotationTick = !highRotationTick;
+  lastRotationTick = now;
+  return true;
+}
 
 function playPaperFlipSound(flip) {
   if (!soundEnabled) return;
@@ -2865,8 +3015,8 @@ function playPaperFlipSound(flip) {
   flipSound.start();
 }
 
-brandWord.addEventListener("pointermove", event => {
-  if (event.pointerType === "touch") return;
+function liftTitleLetters(event) {
+  if (event.pointerType === "touch" && !isMiniTool) return;
   const rising = [];
   for (const letter of brandLetters) {
     const { left, width } = letter.getBoundingClientRect();
@@ -2883,7 +3033,7 @@ brandWord.addEventListener("pointermove", event => {
   rising.sort((a, b) => a.distance - b.distance);
   const playRisingLetters = () => rising.filter(({ letter }) => liftedLetters.has(letter))
     .forEach(({ letter }, index) => playTitlePop(letter, index * .024));
-  if (interactionAudio) {
+  if (interactionAudio?.state === "running") {
     playRisingLetters();
   } else {
     const enteredAt = performance.now();
@@ -2892,9 +3042,33 @@ brandWord.addEventListener("pointermove", event => {
       if (performance.now() - enteredAt < 120) playRisingLetters();
     });
   }
-});
+}
 
-brandWord.addEventListener("pointerleave", () => {
+function lowerTitleLetters() {
   liftedLetters.clear();
   for (const letter of brandLetters) letter.style.removeProperty("--letter-lift");
+}
+
+brandWord.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch" && isMiniTool) {
+    const { left, right, top, bottom } = brandWord.getBoundingClientRect();
+    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+      lowerTitleLetters();
+      return;
+    }
+  }
+  liftTitleLetters(event);
 });
+brandWord.addEventListener("pointerleave", lowerTitleLetters);
+if (isMiniTool) {
+  brandWord.addEventListener("pointerdown", event => {
+    if (event.pointerType !== "touch") return;
+    brandWord.setPointerCapture(event.pointerId);
+    liftTitleLetters(event);
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    brandWord.addEventListener(type, lowerTitleLetters);
+  }
+}
+
+if (typeof MINI_TOOL !== "undefined") setupMiniTool();
