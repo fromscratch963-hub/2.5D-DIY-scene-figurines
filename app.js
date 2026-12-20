@@ -51,6 +51,10 @@ let renderFrame = 0;
 let effectFrame = 0;
 let lastEffectDraw = 0;
 let sceneEffect = "none";
+let interactionAudio;
+let interactionOutput;
+let soundEnabled = true;
+let playingAmbience;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const effectParticles = Array.from({ length: 76 }, () => ({
   depth: Math.random(), x: Math.random(), y: Math.random(), size: Math.random(), speed: Math.random(), phase: Math.random() * Math.PI * 2
@@ -802,7 +806,19 @@ function drawFrameLayers(target, camera, frameLayers, mouth, ray, flip,
 }
 
 function loadSceneRenderer() {
-  if (typeof MINI_TOOL !== "undefined") return Promise.resolve();
+  if (typeof MINI_TOOL !== "undefined") {
+    if (!sceneRendererLoad) {
+      sceneRendererLoad = loadMiniToolRenderer(() => {
+        sceneRenderer = null;
+        render();
+      }).then(renderer => {
+        sceneRenderer = renderer;
+      }).catch(error => {
+        console.warn("Three.js renderer unavailable", error);
+      }).finally(render);
+    }
+    return sceneRendererLoad;
+  }
   if (!sceneRendererLoad) {
     sceneRendererLoad = import("./frame-renderer.js?v=frame-rim").then(({ createSceneRenderer }) => {
       sceneRenderer = createSceneRenderer();
@@ -1126,12 +1142,14 @@ function label(className, content) {
 }
 
 function choose(layer, piece = null, rebuildLayerRows = true) {
+  const newlySelected = piece && (piece !== selected || layer !== active);
   if (active !== layer) gesture = null;
   active = layer;
   if (layer !== stickerLayer) lastSceneLayer = layer;
   selected = piece;
   if (mode === "frame" && layer === stickerLayer && piece) selectEditorTab($("structure-tab"));
   refresh(rebuildLayerRows);
+  if (newlySelected) void playSelectionChime(piece);
 }
 
 function refresh(rebuildLayerRows = true) {
@@ -2391,6 +2409,7 @@ for (const [effect, name] of sceneEffects) {
     remember();
     sceneEffect = effect;
     refreshSceneEffects();
+    if (effect !== "none" && interactionAudio?.state !== "running") void activateInteractionAudio();
     render();
   };
   $("effect-library").append(button);
@@ -2398,6 +2417,7 @@ for (const [effect, name] of sceneEffects) {
 
 function refreshSceneEffects() {
   $("frame-effects").hidden = mode !== "frame";
+  syncSceneAmbience();
   if (isMiniTool) syncMiniDetailTabs();
   for (const button of $("effect-library").children) {
     button.setAttribute("aria-pressed", String(button.dataset.effect === sceneEffect));
@@ -2834,9 +2854,6 @@ for (const letter of brandLetters) {
   letter.append(face);
 }
 
-let interactionAudio;
-let interactionOutput;
-let soundEnabled = true;
 let corkPop;
 const liftedLetters = new Set();
 
@@ -2851,7 +2868,9 @@ async function activateInteractionAudio() {
       interactionOutput.connect(interactionAudio.destination);
     }
     if (interactionAudio.state !== "running") await interactionAudio.resume();
-    if (interactionAudio.state !== "running" || corkPop) return;
+    if (interactionAudio.state !== "running") return;
+    syncSceneAmbience();
+    if (corkPop) return;
 
     const sampleRate = interactionAudio.sampleRate;
     corkPop = interactionAudio.createBuffer(1, Math.ceil(sampleRate * .095), sampleRate);
@@ -2894,9 +2913,153 @@ soundToggle.onclick = () => {
   soundToggle.setAttribute("aria-pressed", String(soundEnabled));
   soundToggle.title = soundEnabled ? "关闭音效" : "开启音效";
   if (interactionOutput) interactionOutput.gain.value = soundEnabled ? 1 : 0;
+  syncSceneAmbience();
   if (soundEnabled) void playButtonStep();
   else pendingRotationSound = null;
 };
+
+const ambienceBuffers = new Map();
+
+function fillAquariumBubbles(samples, rate) {
+  // Each short stream contains differently sized bubbles and a soft body resonance.
+  const streamCount = 18;
+  const spacing = samples.length / rate / streamCount;
+  for (let stream = 0; stream < streamCount; stream++) {
+    const bubbleCount = 4 + Math.floor(Math.random() * 3);
+    let onset = (stream + .04 + Math.random() * .15) * spacing;
+    for (let bubble = 0; bubble < bubbleCount; bubble++) {
+      const size = Math.random();
+      const start = Math.round(onset * rate);
+      const frequency = 215 + size * 320;
+      const duration = .095 + (1 - size) * .07;
+      const level = .048 + (1 - size) * .04;
+      for (let i = 0; i < duration * rate; i++) {
+        const t = i / rate;
+        const envelope = Math.min(1, t / .009, (duration - t) / .03);
+        const phase = 2 * Math.PI * frequency * (t + .18 * (t - (1 - Math.exp(-38 * t)) / 38));
+        const body = .26 * Math.sin(2 * Math.PI * 132 * t) * Math.exp(-t * 28);
+        const bubbleSound = Math.sin(phase) * Math.exp(-t * (24 + size * 9));
+        samples[(start + i) % samples.length] += level * envelope * (bubbleSound + body);
+      }
+      onset += .055 + Math.random() * .037;
+    }
+  }
+}
+
+function buildSceneAmbience(effect) {
+  const rate = 22050;
+  const snow = effect === "snow";
+  const rain = effect === "rain";
+  const foam = effect === "foam";
+  const seconds = snow ? 14 : rain ? 13 : foam ? 11 : 16;
+  const buffer = interactionAudio.createBuffer(1, seconds * rate, rate);
+  const samples = buffer.getChannelData(0);
+  if (foam) {
+    fillAquariumBubbles(samples, rate);
+    return buffer;
+  }
+
+  if (snow || rain) {
+    // A soft noise bed belongs to wind and rainfall only.
+    const overlap = Math.round(.16 * rate);
+    let wind = 0;
+    let surface = 0;
+    let shade = 0;
+    for (let i = 0; i < samples.length + overlap; i++) {
+      const noise = Math.random() * 2 - 1;
+      wind += (noise - wind) * .022;
+      surface += (noise - surface) * (snow ? .14 : .28);
+      shade += (surface - shade) * (snow ? .23 : .41);
+      const gust = .75 + .2 * Math.sin(i * Math.PI * 6 / samples.length);
+      const sample = snow ? wind * gust * .15 + shade * .024 : shade * .031;
+      if (i < samples.length) samples[i] = sample;
+      else {
+        const index = i - samples.length;
+        const mix = index / overlap;
+        samples[index] = sample * (1 - mix) + samples[index] * mix;
+      }
+    }
+  }
+
+  const count = snow ? 41 : rain ? 510 : 44;
+  for (let event = 0; event < count; event++) {
+    const position = snow || rain ? Math.random() : (event + .2 + .6 * Math.random()) / count;
+    const start = Math.floor(position * samples.length);
+    const size = Math.random();
+    const duration = snow ? .13 + size * .22 : rain ? .019 + size * .047 : .33 + size * .31;
+    const volume = (snow ? .012 : rain ? .023 : .041) * (.45 + .55 * Math.random());
+    const frequency = 790 + 1060 * size;
+    let filtered = 0;
+    for (let i = 0; i < duration * rate; i++) {
+      const t = i / rate;
+      const attack = snow ? .045 : rain ? .002 : .008;
+      const envelope = Math.min(1, t / attack, (duration - t) / (duration * .24));
+      let texture;
+      if (snow || rain) {
+        filtered += (Math.random() * 2 - 1 - filtered) * (snow ? .15 : .29);
+        texture = filtered * Math.exp(-t * (snow ? 4 : 47));
+        if (rain) texture += Math.sin(2 * Math.PI * (360 + size * 480) * t) * .42 * Math.exp(-t * 145);
+      } else {
+        const phase = 2 * Math.PI * frequency * t;
+        texture = .64 * Math.sin(phase) * Math.exp(-t * 8) +
+          .29 * Math.sin(phase * 1.49) * Math.exp(-t * 15) +
+          .14 * Math.sin(phase * 2.27) * Math.exp(-t * 24);
+      }
+      samples[(start + i) % samples.length] += texture * volume * envelope;
+    }
+  }
+  return buffer;
+}
+
+function syncSceneAmbience() {
+  // Called during the initial scene reset, before Web Audio is available.
+  if (!interactionAudio) return;
+  const effect = soundEnabled && !document.hidden && mode === "frame" ? sceneEffect : "none";
+  if (playingAmbience?.effect === effect) return;
+  if (playingAmbience) {
+    const { source, gain } = playingAmbience;
+    playingAmbience = null;
+    source.disconnect();
+    gain.disconnect();
+    source.stop();
+  }
+  if (effect === "none" || interactionAudio.state !== "running") return;
+  if (!ambienceBuffers.has(effect)) ambienceBuffers.set(effect, buildSceneAmbience(effect));
+  const source = interactionAudio.createBufferSource();
+  const gain = interactionAudio.createGain();
+  source.buffer = ambienceBuffers.get(effect);
+  source.loop = true;
+  source.connect(gain);
+  gain.connect(interactionOutput);
+  gain.gain.value = 0;
+  gain.gain.setTargetAtTime(1, interactionAudio.currentTime, .045);
+  source.start();
+  playingAmbience = { effect, source, gain };
+}
+
+document.addEventListener("visibilitychange", syncSceneAmbience);
+
+let selectionChime;
+async function playSelectionChime(piece) {
+  if (!soundEnabled) return;
+  if (interactionAudio?.state !== "running") await activateInteractionAudio();
+  if (!soundEnabled || selected !== piece || interactionAudio?.state !== "running") return;
+  if (!selectionChime) {
+    const rate = interactionAudio.sampleRate;
+    selectionChime = interactionAudio.createBuffer(1, Math.ceil(rate * .24), rate);
+    const samples = selectionChime.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) {
+      const time = i / rate;
+      const angle = 2 * Math.PI * 1046.5 * time;
+      const envelope = Math.min(1, time / .004, (.24 - time) / .032) * Math.exp(-19 * time);
+      samples[i] = envelope * (.085 * Math.sin(angle) + .022 * Math.sin(angle * 2.48));
+    }
+  }
+  const chime = interactionAudio.createBufferSource();
+  chime.buffer = selectionChime;
+  chime.connect(interactionOutput);
+  chime.start();
+}
 
 let buttonStepBuffer;
 
@@ -3010,7 +3173,7 @@ function playPaperFlipSound(flip) {
   const volume = interactionAudio.createGain();
   flipSound.buffer = paperFlipBuffer;
   flipSound.playbackRate.value = flip.side < 0 ? .96 : 1.04;
-  volume.gain.value = .22;
+  volume.gain.value = .10;
   flipSound.connect(volume).connect(interactionOutput);
   flipSound.start();
 }

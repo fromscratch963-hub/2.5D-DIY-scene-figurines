@@ -47,6 +47,35 @@ if (!window.ResizeObserver) {
   };
 }
 
+async function loadMiniToolRenderer(onContextLost) {
+  const surface = document.createElement("canvas");
+  const context = surface.getContext("webgl2", { alpha: true, antialias: true, preserveDrawingBuffer: true });
+  if (!context) return null;
+
+  // The studio environment renders to a half-float texture.
+  if (!context.getExtension("EXT_color_buffer_float") && !context.getExtension("EXT_color_buffer_half_float")) {
+    context.getExtension("WEBGL_lose_context")?.loseContext();
+    return null;
+  }
+
+  try {
+    await new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "./frame-renderer.js";
+      script.onload = resolve;
+      script.onerror = () => reject(new Error("Unable to load the packaged Three.js renderer"));
+      document.head.append(script);
+    });
+    if (context.isContextLost()) return null;
+    const renderer = window.miniToolFrameRenderer.createSceneRenderer(context);
+    surface.addEventListener("webglcontextlost", onContextLost, { once: true });
+    return renderer;
+  } catch (error) {
+    context.getExtension("WEBGL_lose_context")?.loseContext();
+    throw error;
+  }
+}
+
 function miniToolBridge() {
   return window.xhs && window.xhs.miniTool;
 }
@@ -209,6 +238,7 @@ function setupMiniToolSelects() {
     trigger.setAttribute("aria-controls", menu.id);
     trigger.setAttribute("aria-expanded", "false");
     const label = select.parentElement.firstChild.textContent.trim();
+    select.hidden = true;
     select.after(trigger);
     miniSelectTriggers.set(select, { trigger, label });
     syncMiniSelect(select);
@@ -635,10 +665,6 @@ function setupMiniTool() {
   function syncLayout() {
     const compact = useCompactMiniEditor();
     syncDetailLayout(compact);
-    for (const [select, { trigger }] of miniSelectTriggers) {
-      select.hidden = compact;
-      trigger.hidden = !compact;
-    }
     $("frame-color").hidden = compact;
     miniColorTrigger.hidden = !compact;
     zoomBox.hidden = compact;

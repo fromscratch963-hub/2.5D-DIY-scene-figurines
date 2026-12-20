@@ -195,7 +195,7 @@ function fiberMap(cutEdge) {
     const x = random() * tile.width;
     const y = random() * tile.height;
     const length = .5 + random() * (cutEdge ? 7 : 3);
-    brush.strokeStyle = i % 2 ? "#fffcf76a" : "#74695144";
+    brush.strokeStyle = i % 2 ? "rgba(255, 252, 247, .416)" : "rgba(116, 105, 81, .267)";
     brush.lineWidth = .45 + random() * .5;
     brush.beginPath();
     brush.moveTo(x, y);
@@ -233,8 +233,8 @@ function studioEnvironment(renderer) {
   return environment;
 }
 
-export function createSceneRenderer() {
-  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+export function createSceneRenderer(context) {
+  const renderer = new THREE.WebGLRenderer({ canvas: context?.canvas, context, alpha: true, antialias: true, preserveDrawingBuffer: true });
   renderer.setClearColor(0, 0);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;

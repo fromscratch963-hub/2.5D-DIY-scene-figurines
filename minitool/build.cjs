@@ -16,6 +16,7 @@ function replace(html, original, value) {
 
 async function main() {
   let html = await fs.readFile(path.join(root, "index.html"), "utf8");
+  html = replace(html, '<html lang="zh-CN">', '<html lang="zh-CN" data-mini-tool>');
   html = replace(html, 'initial-scale=1"', 'initial-scale=1, viewport-fit=cover"');
   html = replace(html, '<main id="workspace">', '<main id="workspace" data-starting aria-busy="true">');
   html = replace(html, '<script defer src="art.js?v=independent-base-shape"></script>',
@@ -71,6 +72,17 @@ async function main() {
       legalComments: "none"
     });
   }
+  const threeLicense = await fs.readFile(path.join(root, "vendor/three/LICENSE"), "utf8");
+  await build({
+    entryPoints: [path.join(root, "frame-renderer.js")],
+    outfile: path.join(output, "frame-renderer.js"),
+    bundle: true,
+    format: "iife",
+    globalName: "miniToolFrameRenderer",
+    target: ["es2017", "chrome61"],
+    minify: true,
+    banner: { js: `/*\n${threeLicense.trim()}\n*/` }
+  });
   await fs.copyFile(path.join(root, "style.css"), path.join(output, "style.css"));
   await fs.copyFile(path.join(__dirname, "mobile.css"), path.join(output, "mobile.css"));
 
