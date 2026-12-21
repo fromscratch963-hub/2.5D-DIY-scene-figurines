@@ -1063,6 +1063,10 @@ aside{display:flex;flex-direction:column;min-width:0}.panel{border-top:1px solid
 }
 .dock-piece[aria-pressed="true"] {
   z-index: 1;
+  touch-action: none;
+}
+.layer-entry.piece-drop-target .layer-surface {
+  background: var(--light);
 }
 .dock-piece[aria-pressed="true"] .dock-card {
   border-color: #b94e25;

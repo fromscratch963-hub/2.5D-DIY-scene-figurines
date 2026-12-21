@@ -304,7 +304,7 @@ function placement(piece) {
 }
 
 function canTransformArtwork(piece) {
-  return Boolean(piece && !piece.sticker && !(piece.frameOnly && piece.art === paperBacking));
+  return Boolean(piece && !piece.surround && !(piece.frameOnly && piece.art === paperBacking));
 }
 
 function rotatedArtworkSize(piece) {
@@ -931,7 +931,7 @@ function drawStickers(target, camera, flip) {
   for (const piece of stickerLayer.pieces) {
     const { x, y } = stickerPlacement(piece);
     const [w, h] = dimensions(piece);
-    drawPieces(target, [{ piece, art: piece.art, x: x - w / 2, y: y - h / 2, width: w, height: h }], flip);
+    drawPieces(target, [{ piece, art: artworkImage(piece), x: x - w / 2, y: y - h / 2, width: w, height: h }], flip);
   }
   target.restore();
 }
@@ -1176,7 +1176,7 @@ function refresh(rebuildLayerRows = true) {
   if (rebuildLayerRows) $("layers").replaceChildren(...available.map(layerRow));
   else available.forEach((layer, i) => syncLayerRow($("layers").children[i], layer));
   $("settings").hidden = !selected || editingStickers;
-  $("artwork-transform").hidden = !canTransformArtwork(selected);
+  $("artwork-transform").hidden = editingStickers || !canTransformArtwork(selected);
   $("delete-sticker").hidden = !selected || !editingStickers;
   if (selected) {
     syncScale();
@@ -1261,7 +1261,9 @@ function layerRow(layer, index) {
     item.className = "dock-piece layer-tip";
     item.dataset.layerTip = piece.name;
     item.setAttribute("aria-label", piece.name);
-    item.onclick = () => choose(layer, piece === selected ? null : piece, false);
+    item.onclick = event => {
+      if (!event.defaultPrevented) choose(layer, piece === selected ? null : piece, false);
+    };
     item.draggable = !useCompactMiniEditor();
     item.ondragstart = event => {
       draggedPiece = { layer, piece };
@@ -1270,6 +1272,7 @@ function layerRow(layer, index) {
       syncLayerTrash();
     };
     item.ondragend = endLayerDrag;
+    bindPiecePointerDrag(item, layer, piece);
     const thumb = document.createElement("img");
     thumb.src = thumbnail(piece);
     thumb.alt = "";
@@ -1357,7 +1360,7 @@ function endLayerDrag() {
   syncLayerTrash();
   $("delete-layer").classList.remove("is-drop-target");
   for (const entry of $("layers").children) {
-    entry.classList.remove("is-dragging", "drop-before", "drop-after");
+    entry.classList.remove("is-dragging", "drop-before", "drop-after", "piece-drop-target");
   }
 }
 
@@ -1378,7 +1381,104 @@ function markLayerDrop(index) {
   }
 }
 
+function pieceDropTarget(target, x) {
+  const entry = target?.closest(".layer-entry");
+  const rowIndex = Array.prototype.indexOf.call($("layers").children, entry);
+  const layer = visibleLayers().slice().reverse()[rowIndex];
+  if (!layer || !draggedPiece) return null;
+  entry.classList.add("piece-drop-target");
+  const cards = Array.from(entry.querySelector(".layer-dock").children);
+  const index = cards.findIndex(card => {
+    const bounds = card.getBoundingClientRect();
+    return x < bounds.left + bounds.width / 2;
+  });
+  const before = visiblePieces(layer)[index];
+  return { layer, before };
+}
+
+function clearPieceDropMarkers() {
+  for (const entry of $("layers").children) entry.classList.remove("piece-drop-target");
+}
+
+function finishPieceDrop(destination) {
+  const { layer: source, piece } = draggedPiece;
+  endLayerDrag();
+  if (!destination) return;
+  const { layer, before } = destination;
+  if (source !== layer && !remainingLayerImages(layer)) {
+    notify(`每个图层最多容纳 ${maxLayerImages} 张图片`);
+    return;
+  }
+  const from = source.pieces.indexOf(piece);
+  const insertion = before ? layer.pieces.indexOf(before) : layer.pieces.length;
+  const to = source === layer && insertion > from ? insertion - 1 : insertion;
+  if (from < 0 || (source === layer && from === to)) return;
+  remember();
+  source.pieces.splice(from, 1);
+  layer.pieces.splice(to, 0, piece);
+  if (mode === "base") constrainBasePiece(piece, piece.x, layer);
+  choose(layer, piece);
+}
+
+function bindPiecePointerDrag(item, layer, piece) {
+  let start;
+  let suppressClick = false;
+  item.addEventListener("click", event => {
+    if (suppressClick && event.detail) event.preventDefault();
+  }, true);
+  item.addEventListener("pointerdown", event => {
+    suppressClick = false;
+    if (event.button !== 0 || piece !== selected || draggedPiece || draggedLayer ||
+        (event.pointerType === "mouse" && !useCompactMiniEditor())) return;
+    start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    // The workbench forwards synthetic pointer events to the initial touch target.
+    if (event.isTrusted) item.setPointerCapture(event.pointerId);
+  });
+  if (isMiniTool) {
+    const preventWorkbenchScroll = event => {
+      if (event.isTrusted || !start) return;
+      const finger = event.changedTouches[0];
+      if (suppressClick || (finger && Math.hypot(finger.clientX - start.x, finger.clientY - start.y) >= 6)) {
+        event.preventDefault();
+      }
+    };
+    item.addEventListener("touchmove", preventWorkbenchScroll, { passive: false });
+    item.addEventListener("touchend", preventWorkbenchScroll, { passive: false });
+  }
+  item.addEventListener("pointermove", event => {
+    if (start?.id !== event.pointerId) return;
+    if (!suppressClick && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return;
+    suppressClick = true;
+    draggedPiece = { layer, piece };
+    syncLayerTrash();
+    clearPieceDropMarkers();
+    const target = document.elementFromPoint(event.clientX, event.clientY);
+    $("delete-layer").classList.toggle("is-drop-target", Boolean(target?.closest("#delete-layer")));
+    pieceDropTarget(target, event.clientX);
+  });
+  function finish(event) {
+    if (start?.id !== event.pointerId) return;
+    start = null;
+    if (!suppressClick) return;
+    const target = event.type === "pointerup" ? document.elementFromPoint(event.clientX, event.clientY) : null;
+    if (target?.closest("#delete-layer")) {
+      endLayerDrag();
+      removeLayerPiece(layer, piece);
+    } else {
+      finishPieceDrop(pieceDropTarget(target, event.clientX));
+    }
+  }
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) item.addEventListener(type, finish);
+}
+
 $("layers").ondragover = event => {
+  if (draggedPiece) {
+    clearPieceDropMarkers();
+    if (!pieceDropTarget(event.target, event.clientX)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    return;
+  }
   if (!draggedLayer) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = "move";
@@ -1386,9 +1486,15 @@ $("layers").ondragover = event => {
 };
 $("layers").ondragleave = event => {
   if ($("layers").contains(event.relatedTarget)) return;
+  clearPieceDropMarkers();
   for (const entry of $("layers").children) entry.classList.remove("drop-before", "drop-after");
 };
 $("layers").ondrop = event => {
+  if (draggedPiece) {
+    event.preventDefault();
+    finishPieceDrop(pieceDropTarget(event.target, event.clientX));
+    return;
+  }
   if (!draggedLayer) return;
   event.preventDefault();
   const from = visibleLayers().slice().reverse().indexOf(draggedLayer);
@@ -1446,17 +1552,13 @@ async function reset(scene, confirmChanges = true) {
   sceneTitle = "我的场景";
   mode = "frame";
   if (scene === "example") {
-    sceneTitle = "纸盒剧场";
-    Object.assign(frame, { width: 660, height: 244, depth: 84, color: "#252524" });
-    customFrameColors.paper = frame.color;
-    backingLayer.pieces.push({
-      name: "黑卡背板", art: paperBacking, width: 608, height: 192, scale: 1, x: 0, frameOnly: true,
-      frame: { x: 0, y: 0, scale: 1 }
-    });
     $("workspace").inert = true;
     if (isMiniTool) notify("正在载入纸盒示例…");
     updateHistoryButtons();
-    exampleLoad = addExampleCutouts(layers.slice(0, 3), sceneVersion).finally(() => {
+    exampleLoad = loadMoominExample(sceneVersion).catch(error => {
+      console.error("Unable to load Moomin example", error);
+      notify("姆明示例加载失败");
+    }).finally(() => {
       $("workspace").inert = false;
       updateHistoryButtons();
     });
@@ -1821,7 +1923,7 @@ canvas.addEventListener("pointerdown", event => {
   stopPaperHover();
   pendingRotationSound = null;
   canvas.focus({ preventScroll: true });
-  canvas.setPointerCapture(event.pointerId);
+  if (event.isTrusted) canvas.setPointerCapture(event.pointerId);
   const position = coordinates(event);
   const camera = projection(canvas.width, canvas.height);
   const handleRadius = useCompactMiniEditor() ? 22 : 12;
@@ -2166,6 +2268,12 @@ function updateArtworkTransform(piece, transform, previous = { ...placement(piec
   delete piece.mask;
   delete piece.foot;
   delete piece.thumbnail;
+  if (piece.sticker) {
+    delete piece.anchor;
+    storeStickerPosition(piece, previous.x, previous.y);
+    keepStickerAttached(piece);
+    return;
+  }
   placement(piece).scale = previous.scale;
   movePiece(piece, previous.x, previous.y);
 }
@@ -2562,34 +2670,130 @@ async function loadPaperAsset(asset) {
   return { name: asset.name, art: asset.art, width: asset.width, height: asset.height, scale: 1 };
 }
 
-const examplePositions = [
-  [["stars", -238, 80, .72], ["hattifatteners", -100, 75, .75], ["little-my", 15, 70, .75],
-    ["stinky", 154, 63, .83], ["mamma", 253, 47, .88]],
-  [["hemulen", -261, 26, .94], ["snufkin", -164, 42, .94], ["moomin", -49, 43, 1],
-    ["pappa", 51, 36, 1], ["snorkmaiden", 125, 46, .97]],
-  [["mymble", -212, 10, .91], ["groke", 231, 6, 1]]
-];
+const moominExample = {
+  "layers": [
+    {
+      "name": "前景",
+      "pieces": [
+        {"name": "小美", "width": 37.43492063492064, "height": 67, "scale": 0.75, "x": 15, "frame": {"scale": 0.9162169281730841, "x": 191.41954171876324, "y": 66.42699666829677}, "asset": "little-my"},
+        {"name": "史力奇", "width": 74.85302593659942, "height": 111, "scale": 0.94, "x": -164, "frame": {"scale": 1.0597612493271307, "x": -213.15752689032323, "y": 40.976026239905636}, "asset": "snufkin"},
+        {"name": "姆明", "width": 79.23809523809524, "height": 104, "scale": 1, "x": -49, "frame": {"scale": 1.4859838352335197, "x": 8.109117880685082, "y": 21.334058977027006}, "flipX": true, "asset": "moomin"}
+      ],
+      "position": 0.07
+    },
+    {
+      "name": "中景",
+      "pieces": [
+        {"name": "咪宝", "width": 53.6986301369863, "height": 112, "scale": 0.91, "x": -187.42844321457426, "frame": {"scale": 1.2116822667797176, "x": 58.894359218394456, "y": 36.627472716456694}, "flipY": false, "flipX": true, "asset": "mymble"},
+        {"name": "姆明爸爸", "width": 81.74930362116991, "height": 116, "scale": 1, "x": 51, "frame": {"scale": 1.2064673916488378, "x": -133.7446976659375, "y": 24.7760137096995}, "flipX": true, "asset": "pappa"},
+        {"name": "史诺奇小姐", "width": 74.69688385269122, "height": 103, "scale": 0.97, "x": 125, "frame": {"scale": 1.1739685837126812, "x": 118.84817940370901, "y": 38.33479320992179}, "flipX": true, "asset": "snorkmaiden"},
+        {"name": "姆明妈妈", "width": 82.72054794520548, "height": 109, "scale": 0.88, "x": 158.3973375244254, "frame": {"scale": 1.1810011529099365, "x": -88.39715102265849, "y": 29.52955412693875}, "asset": "mamma"}
+      ],
+      "position": 0.5
+    },
+    {
+      "name": "远景",
+      "pieces": [
+        {"name": "赫姆伦", "width": 72.46612466124661, "height": 140, "scale": 0.94, "x": -207.9409214092141, "frame": {"scale": 1.088779164050617, "x": -268.95328243672657, "y": 17.085179642982624}, "asset": "hemulen"},
+        {"name": "莫兰", "width": 172.10344827586206, "height": 161, "scale": 1, "x": 125.809595788972, "frame": {"scale": 1.1771340859781458, "x": 208.60055799675104, "y": 4.419010395743589}, "asset": "groke"}
+      ],
+      "position": 0.85
+    },
+    {
+      "name": "背板",
+      "pieces": [
+        {"name": "黑卡背板", "width": 608, "height": 192, "scale": 1, "x": 0, "frameOnly": true, "frame": {"x": 0, "y": 0, "scale": 1}, "asset": "backing"}
+      ],
+      "position": 1,
+      "defaultBacking": true
+    }
+  ],
+  "stickers": [
+    {"name": "电精灵三人组", "width": 59.21167883211679, "height": 52, "scale": 1.2163644765851112, "sticker": true, "x": 0.3881249044691543, "y": 0.3512863103781615, "rotation": 6.236215117786104, "asset": "hattifatteners"},
+    {"name": "史丁奇", "width": 72.27480916030534, "height": 72, "scale": 0.83, "sticker": true, "x": -0.45898390064066763, "y": 0.38747421748152583, "asset": "stinky"},
+    {"name": "手绘双星", "width": 60.654205607476634, "height": 44, "scale": 1, "sticker": true, "x": -0.4380830835813591, "y": -0.374110970772354, "rotation": 5.91241607208805, "asset": "stars"}
+  ],
+  "activeIndex": 2,
+  "lastLayerIndex": 2,
+  "selectedIndex": -1,
+  "base": {
+    "name": "草地",
+    "color": "#929e63",
+    "edge": "#b6bd8c",
+    "shape": "oval",
+    "width": 500,
+    "depth": 320,
+    "thickness": 12,
+    "material": "acrylic"
+  },
+  "frame": {
+    "width": 660,
+    "height": 244,
+    "depth": 84,
+    "rim": 26,
+    "material": "paper",
+    "color": "#252524"
+  },
+  "colors": {
+    "paper": "#252524",
+    "resin": "#ef6069"
+  },
+  "light": {
+    "direction": 315,
+    "tilt": 32,
+    "strength": 44
+  },
+  "sceneEffect": "snow",
+  "mode": "frame",
+  "sceneTitle": "纸盒剧场",
+  "view": {
+    "yaw": 0.0683586741865424,
+    "pitch": -0.057519118317596485
+  },
+  "modeViews": {
 
-async function addExampleCutouts(targetLayers, version) {
-  const loaded = await Promise.allSettled(examplePositions.flatMap((entries, index) =>
-    entries.map(async ([id, x, y, scale]) => {
-      const asset = paperDioramaCutouts.find(item => item.id === id);
-      const piece = await loadPaperAsset(asset);
-      return { piece, layer: targetLayers[index], x, y, scale };
-    })));
-  if (version !== sceneVersion) return;
-  for (const item of loaded) {
-    if (item.status !== "fulfilled") continue;
-    const { piece, layer, x, y, scale } = item.value;
-    if (!layers.includes(layer)) continue;
-    piece.scale = scale;
-    constrainBasePiece(piece, x, layer);
-    piece.frame = { scale };
-    constrainFramePiece(piece, x, y);
-    layer.pieces.push(piece);
+  },
+  "perspective": false,
+  "previewZoom": 1
+};
+
+async function loadMoominExample(version) {
+  const state = moominExample;
+  async function hydratePiece({ asset, ...piece }) {
+    if (asset === "backing") return { ...piece, art: paperBacking };
+    const { art } = await loadPaperAsset(paperDioramaCutouts.find(item => item.id === asset));
+    return { ...piece, ...(piece.frame && { frame: { ...piece.frame } }), art };
   }
-  refresh();
-  if (loaded.some(item => item.status === "rejected")) notify("部分纸盒素材未能加载");
+  const [exampleLayers, stickers] = await Promise.all([
+    Promise.all(state.layers.map(async layer => ({
+      ...layer,
+      pieces: await Promise.all(layer.pieces.map(hydratePiece))
+    }))),
+    Promise.all(state.stickers.map(hydratePiece))
+  ]);
+  if (version !== sceneVersion) return;
+  layers = exampleLayers;
+  stickerLayer.pieces = stickers;
+  active = state.activeIndex < 0 ? stickerLayer : layers[state.activeIndex];
+  lastSceneLayer = layers[state.lastLayerIndex] ?? layers[0];
+  selected = active.pieces[state.selectedIndex] ?? null;
+  base = { ...defaultBase, ...state.base };
+  frame = { ...state.frame };
+  customFrameColors = { ...state.colors };
+  light = { ...state.light };
+  sceneEffect = state.sceneEffect;
+  sceneTitle = state.sceneTitle;
+  mode = state.mode;
+  view = { ...state.view };
+  for (const key of Object.keys(state.modeViews)) modeViews[key] = { ...state.modeViews[key] };
+  perspective = state.perspective;
+  previewZoom = state.previewZoom;
+  $("preview-zoom").value = previewZoom * 100;
+  syncRangeControl($("preview-zoom"));
+  refreshBase();
+  refreshFrame();
+  refreshLight();
+  refreshMode();
 }
 
 for (const asset of paperDioramaCutouts.filter(item => item.sticker)) {

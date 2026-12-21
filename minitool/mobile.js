@@ -486,7 +486,8 @@ function setupMiniDetailSheet() {
   sidebar.addEventListener("touchstart", event => {
     swipe = null;
     if (!sidebar.classList.contains("is-detail-open") || sidebar.classList.contains("is-detail-expanded") ||
-        event.touches.length !== 1 || event.target.closest("input, select, .layer-handle")) return;
+        event.touches.length !== 1 ||
+        event.target.closest('input, select, .layer-handle, .dock-piece[aria-pressed="true"]')) return;
     const panel = sidebar.querySelector('[role="tabpanel"]:not([hidden])');
     if (!overflowsCollapsedSheet(panel)) return;
     const finger = event.touches[0];
