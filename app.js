@@ -162,10 +162,10 @@ document.addEventListener("keydown", event => {
   }
 });
 
-function notify(message) {
+function notify(message, duration = 2700) {
   $("status").textContent = message;
   clearTimeout(statusTimer);
-  statusTimer = setTimeout(() => { $("status").textContent = ""; }, 2700);
+  if (duration) statusTimer = setTimeout(() => { $("status").textContent = ""; }, duration);
 }
 
 function confirmAction(message, label) {
@@ -1552,13 +1552,17 @@ async function reset(scene, confirmChanges = true) {
   sceneTitle = "我的场景";
   mode = "frame";
   if (scene === "example") {
+    const loadingMessage = "正在载入纸盒示例…";
+    const version = sceneVersion;
     $("workspace").inert = true;
-    if (isMiniTool) notify("正在载入纸盒示例…");
+    notify(loadingMessage, 0);
     updateHistoryButtons();
-    exampleLoad = loadMoominExample(sceneVersion).catch(error => {
+    exampleLoad = loadMoominExample(version).catch(error => {
       console.error("Unable to load Moomin example", error);
-      notify("姆明示例加载失败");
+      if (version === sceneVersion) notify("姆明示例加载失败");
     }).finally(() => {
+      if (version !== sceneVersion) return;
+      if ($("status").textContent === loadingMessage) notify("", 0);
       $("workspace").inert = false;
       updateHistoryButtons();
     });
@@ -1927,6 +1931,8 @@ canvas.addEventListener("pointerdown", event => {
   const position = coordinates(event);
   const camera = projection(canvas.width, canvas.height);
   const handleRadius = useCompactMiniEditor() ? 22 : 12;
+  const touchStart = isMiniTool && event.pointerType === "touch"
+    ? { x: event.clientX, y: event.clientY } : null;
   if (selected) {
     const corners = selectionCorners(camera);
     if (canTransformArtwork(selected)) {
@@ -1935,7 +1941,7 @@ canvas.addEventListener("pointerdown", event => {
         const z = layerDepth(active);
         const center = { x: placement(selected).x, y: pieceY(selected) };
         const local = camera.local(position.x, position.y, z);
-        gesture = { id: event.pointerId, piece: selected, z, camera, rotation: {
+        gesture = { id: event.pointerId, piece: selected, z, camera, touchStart, rotation: {
           center, start: Math.atan2(local.y - center.y, local.x - center.x),
           angle: selected.rotation || 0, placement: { ...placement(selected) }
         } };
@@ -1949,7 +1955,7 @@ canvas.addEventListener("pointerdown", event => {
       const local = camera.local(position.x, position.y, z);
       const [dx, dy] = selectionOffsets(selected)[distances.indexOf(closest)];
       const corner = [dx, dy + (mode === "base" && !selected.sticker ? pieceY(selected) : 0)];
-      gesture = { id: event.pointerId, piece: selected, z, camera, resize: { local, corner, scale: placement(selected).scale } };
+      gesture = { id: event.pointerId, piece: selected, z, camera, touchStart, resize: { local, corner, scale: placement(selected).scale } };
       return;
     }
   }
@@ -1959,7 +1965,7 @@ canvas.addEventListener("pointerdown", event => {
     if (hit.layer !== stickerLayer) revealSelectedMaterial();
     if (hit.piece.surround) return;
     gesture = {
-      id: event.pointerId, piece: hit.piece, z: hit.z, camera,
+      id: event.pointerId, piece: hit.piece, z: hit.z, camera, touchStart,
       offsetX: hit.local.x - placement(hit.piece).x,
       offsetY: hit.local.y - pieceY(hit.piece)
     };
@@ -1976,6 +1982,10 @@ canvas.addEventListener("pointermove", event => {
     return;
   }
   if (gesture.id !== event.pointerId) return;
+  if (gesture.touchStart) {
+    if (Math.hypot(event.clientX - gesture.touchStart.x, event.clientY - gesture.touchStart.y) < 6) return;
+    gesture.touchStart = null;
+  }
   const position = coordinates(event);
   const camera = projection(canvas.width, canvas.height);
   if (gesture.rotation) {
@@ -2018,11 +2028,22 @@ canvas.addEventListener("pointermove", event => {
   render();
 });
 
-canvas.addEventListener("lostpointercapture", () => {
+function finishCanvasGesture(event) {
+  if (!gesture || gesture.id !== event.pointerId) return;
+  if (event.type === "pointerup" && gesture.touchStart && (gesture.resize || gesture.rotation)) {
+    const hit = findPiece(coordinates(event), gesture.camera);
+    if (hit && hit.piece !== selected) {
+      choose(hit.layer, hit.piece);
+      if (hit.layer !== stickerLayer) revealSelectedMaterial();
+    }
+  }
   if (gesture?.rotation && gesture.recorded) choose(active, selected, false);
   gesture = null;
   render();
-});
+}
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  canvas.addEventListener(type, finishCanvasGesture);
+}
 
 canvas.addEventListener("keydown", event => {
   const offsets = { ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1] };
@@ -2551,7 +2572,7 @@ for (const key of lightInputs) {
   $(`light-${key}`).oninput = event => {
     rememberInput(event);
     light[key] = Number(event.target.value);
-    refreshLight();
+    syncRangeControl(event.target);
     render();
   };
 }
@@ -2760,9 +2781,9 @@ const moominExample = {
 async function loadMoominExample(version) {
   const state = moominExample;
   async function hydratePiece({ asset, ...piece }) {
-    if (asset === "backing") return { ...piece, art: paperBacking };
-    const { art } = await loadPaperAsset(paperDioramaCutouts.find(item => item.id === asset));
-    return { ...piece, ...(piece.frame && { frame: { ...piece.frame } }), art };
+    const art = asset === "backing" ? paperBacking
+      : (await loadPaperAsset(paperDioramaCutouts.find(item => item.id === asset))).art;
+    return copyPiece({ ...piece, art });
   }
   const [exampleLayers, stickers] = await Promise.all([
     Promise.all(state.layers.map(async layer => ({
@@ -2895,13 +2916,24 @@ $("preview-zoom").addEventListener("input", event => {
   render();
 });
 
+function rangeValueDisplay(range) {
+  return (range.closest(".mini-light-track") || range).nextElementSibling;
+}
+
 function syncRangeControl(range) {
   const min = Number(range.min);
   const max = Number(range.max);
   const progress = max > min ? (range.valueAsNumber - min) / (max - min) : 1;
   range.style.setProperty("--range-progress", progress);
 
-  const display = range.nextElementSibling;
+  const track = range.closest(".mini-light-track");
+  if (track) {
+    track.style.setProperty("--range-progress", progress);
+    track.setAttribute("aria-valuemin", min);
+    track.setAttribute("aria-valuemax", max);
+    track.setAttribute("aria-valuenow", range.value);
+  }
+  const display = rangeValueDisplay(range);
   if (!display?.matches(".range-value, output")) return;
   const number = display.querySelector("input[type=number]");
   if (number) {
@@ -2917,7 +2949,7 @@ function syncRangeControl(range) {
 
 for (const range of document.querySelectorAll('input[type="range"]')) {
   syncRangeControl(range);
-  const number = range.nextElementSibling?.querySelector("input[type=number]");
+  const number = rangeValueDisplay(range)?.querySelector("input[type=number]");
   if (!number) continue;
 
   number.addEventListener("blur", () => {

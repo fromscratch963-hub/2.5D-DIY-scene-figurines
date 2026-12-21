@@ -326,6 +326,7 @@ function setupMiniToolColor() {
   miniColorTrigger.type = "button";
   miniColorTrigger.setAttribute("aria-label", "选择外框颜色");
   miniColorTrigger.setAttribute("aria-haspopup", "dialog");
+  input.hidden = true;
   input.after(miniColorTrigger);
   syncMiniColor();
 
@@ -334,54 +335,135 @@ function setupMiniToolColor() {
   sheet.setAttribute("aria-labelledby", "mini-color-title");
   sheet.innerHTML = `
     <h2 id="mini-color-title">外框颜色</h2>
-    <div class="color-samples" aria-label="常用颜色"></div>
-    <label>红 <input type="range" min="0" max="255"></label>
-    <label>绿 <input type="range" min="0" max="255"></label>
-    <label>蓝 <input type="range" min="0" max="255"></label>
-    <label>色值 <input type="text" maxlength="7" spellcheck="false" autocapitalize="off" autocomplete="off"><span class="mini-color-preview" aria-hidden="true"></span></label>
+    <div class="mini-color-plane" tabindex="0" aria-label="饱和度和明度，方向键调整">
+      <span aria-hidden="true"></span>
+    </div>
+    <div class="mini-color-hue-row">
+      <span class="mini-color-preview" aria-hidden="true"></span>
+      <input class="mini-color-hue" type="range" min="0" max="359" aria-label="色相">
+    </div>
+    <div class="mini-color-values">
+      <label>R<input type="number" min="0" max="255" step="1"></label>
+      <label>G<input type="number" min="0" max="255" step="1"></label>
+      <label>B<input type="number" min="0" max="255" step="1"></label>
+      <label>HEX<input type="text" maxlength="7" spellcheck="false" autocapitalize="off" autocomplete="off"></label>
+    </div>
     <footer><button type="button">取消</button><button type="button">应用</button></footer>`;
   document.body.append(sheet);
   const hex = sheet.querySelector('input[type="text"]');
-  const channels = Array.from(sheet.querySelectorAll('input[type="range"]'));
-  const sampleList = sheet.querySelector(".color-samples");
-  const colors = [["纸棕", "#caac83"], ["米白", "#fff0cb"], ["橙棕", "#b76f43"], ["珊瑚红", "#ef6069"],
-    ["橄榄绿", "#707859"], ["深棕", "#534626"], ["黑", "#252524"]];
+  const channels = Array.from(sheet.querySelectorAll('input[type="number"]'));
+  const plane = sheet.querySelector(".mini-color-plane");
+  const hue = sheet.querySelector(".mini-color-hue");
   const [cancel, apply] = sheet.querySelectorAll("footer button");
   const validHex = color => /^#[0-9a-f]{6}$/i.test(color);
-  function updateColor(color) {
+  let h = 0;
+  let s = 0;
+  let v = 0;
+
+  function showColor(color) {
     hex.value = color;
-    sheet.style.setProperty("--mini-swatch", color);
     for (const [index, channel] of channels.entries()) {
       channel.valueAsNumber = parseInt(color.slice(1 + 2 * index, 3 + 2 * index), 16);
     }
-    for (const swatch of sampleList.children) {
-      swatch.setAttribute("aria-pressed", String(swatch.dataset.color === color.toLowerCase()));
-    }
+    hue.value = Math.round(h) % 360;
+    sheet.style.setProperty("--mini-hue", h);
+    sheet.style.setProperty("--mini-saturation", s * 100 + "%");
+    sheet.style.setProperty("--mini-darkness", (1 - v) * 100 + "%");
+    sheet.style.setProperty("--mini-swatch", color);
     apply.disabled = false;
   }
-  for (const [name, color] of colors) {
-    const swatch = document.createElement("button");
-    swatch.type = "button";
-    swatch.dataset.color = color;
-    swatch.setAttribute("aria-label", name);
-    swatch.style.background = color;
-    swatch.onclick = () => updateColor(color);
-    sampleList.append(swatch);
+
+  function updateColor(color) {
+    const rgb = [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16) / 255);
+    const [red, green, blue] = rgb;
+    v = Math.max(...rgb);
+    const delta = v - Math.min(...rgb);
+    s = v ? delta / v : 0;
+    if (delta) {
+      const sector = v === red ? (green - blue) / delta
+        : v === green ? 2 + (blue - red) / delta : 4 + (red - green) / delta;
+      h = (sector * 60 + 360) % 360;
+    }
+    showColor(color);
   }
+
+  function colorFromPalette() {
+    const chroma = v * s;
+    const sector = h / 60;
+    const mid = chroma * (1 - Math.abs(sector % 2 - 1));
+    const rgb = [[chroma, mid, 0], [mid, chroma, 0], [0, chroma, mid],
+      [0, mid, chroma], [mid, 0, chroma], [chroma, 0, mid]][Math.floor(sector)];
+    showColor("#" + rgb.map(channel => Math.round((channel + v - chroma) * 255).toString(16).padStart(2, "0")).join(""));
+  }
+
+  hue.oninput = () => {
+    h = hue.valueAsNumber;
+    colorFromPalette();
+  };
+  let pointer;
+  function pick(event) {
+    const bounds = plane.getBoundingClientRect();
+    s = clamp((event.clientX - bounds.left) / bounds.width, 0, 1);
+    v = 1 - clamp((event.clientY - bounds.top) / bounds.height, 0, 1);
+    colorFromPalette();
+  }
+  plane.onpointerdown = event => {
+    if (event.button !== 0 || pointer !== undefined) return;
+    pointer = event.pointerId;
+    if (event.isTrusted) plane.setPointerCapture(pointer);
+    pick(event);
+  };
+  plane.onpointermove = event => { if (event.pointerId === pointer) pick(event); };
+  plane.onpointerup = plane.onpointercancel = plane.onlostpointercapture = event => {
+    if (event.pointerId === pointer) pointer = undefined;
+  };
+  plane.onkeydown = event => {
+    const change = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
+    if (!change) return;
+    event.preventDefault();
+    s = clamp(s + change[0] / 100, 0, 1);
+    v = clamp(v + change[1] / 100, 0, 1);
+    colorFromPalette();
+  };
   for (const channel of channels) {
-    channel.oninput = () => updateColor("#" + channels.map(range => range.valueAsNumber.toString(16).padStart(2, "0")).join(""));
+    channel.oninput = () => {
+      apply.disabled = channels.some(field => !field.validity.valid || !Number.isFinite(field.valueAsNumber));
+      if (!apply.disabled) {
+        updateColor("#" + channels.map(field => field.valueAsNumber.toString(16).padStart(2, "0")).join(""));
+      }
+    };
   }
   hex.oninput = () => {
     apply.disabled = !validHex(hex.value);
     if (!apply.disabled) updateColor(hex.value);
   };
+  function positionColorSheet() {
+    if (!sheet.open || useCompactMiniEditor()) return;
+    const trigger = miniColorTrigger.getBoundingClientRect();
+    const { width, height } = sheet.getBoundingClientRect();
+    const inset = 8;
+    const gap = 5;
+    const below = trigger.bottom + gap;
+    const above = trigger.top - height - gap;
+    const top = below + height > innerHeight - inset && above >= inset ? above : below;
+    sheet.style.setProperty("--color-sheet-left", clamp(trigger.left, inset, Math.max(inset, innerWidth - width - inset)) + "px");
+    sheet.style.setProperty("--color-sheet-top", clamp(top, inset, Math.max(inset, innerHeight - height - inset)) + "px");
+  }
+  window.addEventListener("resize", positionColorSheet);
+  sheet.addEventListener("click", event => {
+    if (event.target !== sheet || useCompactMiniEditor()) return;
+    const bounds = sheet.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right ||
+        event.clientY < bounds.top || event.clientY > bounds.bottom) sheet.close();
+  });
   miniColorTrigger.onclick = () => {
     updateColor(input.value);
     sheet.showModal();
+    positionColorSheet();
   };
   cancel.onclick = () => sheet.close();
   apply.onclick = () => {
-    if (!validHex(hex.value)) return;
+    if (apply.disabled || !validHex(hex.value)) return;
     if (input.value !== hex.value.toLowerCase()) {
       input.value = hex.value;
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -457,11 +539,20 @@ function setupMiniDetailSheet() {
   syncMiniDetailTabs();
   let opener;
   let closeTimer;
+  const sheetHeight = "--mini-detail-edit-height";
+  sidebar.addEventListener("focusin", event => {
+    if (!sidebar.classList.contains("is-detail-open") ||
+        !event.target.matches('.light-controls input[type="number"]') ||
+        sidebar.style.getPropertyValue(sheetHeight)) return;
+    // Hold the current height through the keyboard opening and closing.
+    sidebar.style.setProperty(sheetHeight, sidebar.getBoundingClientRect().height + "px");
+  });
 
   function finishClose() {
     if (!sidebar.classList.contains("is-detail-closing")) return;
     clearTimeout(closeTimer);
     sidebar.classList.remove("is-detail-closing");
+    sidebar.style.removeProperty(sheetHeight);
     if (opener) opener.focus({ preventScroll: true });
     resizeCanvas();
   }
@@ -483,9 +574,11 @@ function setupMiniDetailSheet() {
   }
 
   let swipe;
+  let draggingSheetRange = false;
   sidebar.addEventListener("touchstart", event => {
     swipe = null;
-    if (!sidebar.classList.contains("is-detail-open") || sidebar.classList.contains("is-detail-expanded") ||
+    draggingSheetRange = Boolean(event.target.closest('input[type="range"], .mini-light-track'));
+    if (draggingSheetRange || !sidebar.classList.contains("is-detail-open") || sidebar.classList.contains("is-detail-expanded") ||
         event.touches.length !== 1 ||
         event.target.closest('input, select, .layer-handle, .dock-piece[aria-pressed="true"]')) return;
     const panel = sidebar.querySelector('[role="tabpanel"]:not([hidden])');
@@ -494,19 +587,39 @@ function setupMiniDetailSheet() {
     swipe = { id: finger.identifier, x: finger.clientX, y: finger.clientY, panel };
   }, { passive: true });
   sidebar.addEventListener("touchmove", event => {
+    if (draggingSheetRange) {
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
     if (!swipe || event.touches.length !== 1 || event.touches[0].identifier !== swipe.id) return;
     const finger = event.touches[0];
     const dy = swipe.y - finger.clientY;
     if (dy < 16 || dy < Math.abs(finger.clientX - swipe.x)) return;
     if (overflowsCollapsedSheet(swipe.panel)) sidebar.classList.add("is-detail-expanded");
+    if (sidebar.classList.contains("is-detail-expanded")) sidebar.style.removeProperty(sheetHeight);
     swipe = null;
-  }, { passive: true });
+  }, { passive: false });
   for (const type of ["touchend", "touchcancel"]) {
-    sidebar.addEventListener(type, () => { swipe = null; }, { passive: true });
+    sidebar.addEventListener(type, () => {
+      swipe = null;
+      draggingSheetRange = false;
+    }, { passive: true });
   }
 
   function closeDetail() {
     if (!sidebar.classList.contains("is-detail-open")) return;
+    const bounds = sidebar.getBoundingClientRect();
+    const departing = sidebar.cloneNode(true);
+    departing.classList.add("mini-departing-sheet");
+    departing.classList.remove("is-detail-expanded");
+    departing.style.cssText = `position:fixed;left:${bounds.left}px;top:${bounds.top}px;width:${bounds.width}px;height:${bounds.height}px;margin:0;pointer-events:none;`;
+    departing.setAttribute("aria-hidden", "true");
+    departing.inert = true;
+    departing.removeAttribute("id");
+    for (const node of departing.querySelectorAll("[id]")) node.removeAttribute("id");
+    document.body.append(departing);
+    departing.addEventListener("animationend", () => departing.remove(), { once: true });
+    if (reducedMotion.matches) departing.remove();
     sidebar.classList.add("is-detail-closing");
     sidebar.classList.remove("is-detail-open");
     if (reducedMotion.matches) finishClose();
@@ -525,6 +638,7 @@ function setupMiniDetailSheet() {
 
   return function syncDetailLayout(compact) {
     clearTimeout(closeTimer);
+    sidebar.style.removeProperty(sheetHeight);
     sidebar.classList.remove("is-detail-open", "is-detail-closing", "is-detail-expanded");
     close.hidden = !compact;
     bar.hidden = !compact;
@@ -587,6 +701,7 @@ function setupMiniButtonPress() {
 
 function setupMiniTool() {
   const syncDetailLayout = setupMiniDetailSheet();
+  setupMiniLightSliders();
   setupMiniButtonPress();
   setupMiniToolSelects();
   setupMiniToolColor();
@@ -610,8 +725,9 @@ function setupMiniTool() {
     if (event.pointerType !== "touch" || !useCompactMiniEditor()) return;
     fingers.set(event.pointerId, event);
     if (fingers.size < 2) return;
-    stage.setPointerCapture(event.pointerId);
+    if (event.isTrusted) stage.setPointerCapture(event.pointerId);
     if (fingers.size === 2) {
+      gesture = null;
       pendingRotationSound = null;
       pinch = { distance: Math.max(1, distance()), start: zoom.valueAsNumber };
       clearTimeout(hideMeter);
@@ -666,8 +782,6 @@ function setupMiniTool() {
   function syncLayout() {
     const compact = useCompactMiniEditor();
     syncDetailLayout(compact);
-    $("frame-color").hidden = compact;
-    miniColorTrigger.hidden = !compact;
     zoomBox.hidden = compact;
     zoom.step = compact ? "1" : originalZoomStep;
     meter.hidden = !compact;
@@ -683,4 +797,51 @@ function setupMiniTool() {
   else miniCompactViewport.addListener(syncLayout);
   void updateMiniToolSafeArea();
   window.addEventListener("resize", updateMiniToolSafeArea);
+}
+
+function setupMiniLightSliders() {
+  for (const range of document.querySelectorAll('.light-controls input[type="range"]')) {
+    const track = document.createElement("div");
+    track.className = "mini-light-track";
+    track.setAttribute("role", "slider");
+    track.setAttribute("aria-label", range.previousElementSibling.textContent);
+    track.tabIndex = 0;
+    range.before(track);
+    track.append(range);
+
+    function setValue(value) {
+      const previous = range.value;
+      range.valueAsNumber = value;
+      if (range.value !== previous) range.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    function pick(event) {
+      const bounds = track.getBoundingClientRect();
+      const fraction = clamp((event.clientX - bounds.left) / bounds.width, 0, 1);
+      setValue(Number(range.min) + fraction * (Number(range.max) - Number(range.min)));
+    }
+    let pointer;
+    track.onpointerdown = event => {
+      if (event.button !== 0 || event.target === range || pointer !== undefined) return;
+      pointer = event.pointerId;
+      if (event.isTrusted) track.setPointerCapture(pointer);
+      pick(event);
+    };
+    track.onpointermove = event => { if (event.pointerId === pointer) pick(event); };
+    track.onpointerup = track.onpointercancel = track.onlostpointercapture = event => {
+      if (event.pointerId !== pointer) return;
+      pointer = undefined;
+      range.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    track.onkeydown = event => {
+      if (event.target === range) return;
+      const offsets = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
+      const offset = offsets[event.key];
+      if (!offset && event.key !== "Home" && event.key !== "End") return;
+      event.preventDefault();
+      setValue(offset ? range.valueAsNumber + offset * Number(range.step || 1)
+        : Number(event.key === "Home" ? range.min : range.max));
+      range.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    syncRangeControl(range);
+  }
 }
