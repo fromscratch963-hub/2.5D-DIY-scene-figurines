@@ -193,6 +193,7 @@ function bindTouchLayerSort(handle, entry, layer) {
     if (drag.started || Math.abs(drag.y - drag.startY) < 5) return;
     drag.started = true;
     draggedLayer = layer;
+    syncLayerTrash();
     entry.classList.add("is-dragging");
     updateDrop();
   });
@@ -490,6 +491,120 @@ function syncMiniDetailTabs() {
   }
 }
 
+function setupMiniArtworkControls() {
+  const right = $("artwork-transform").querySelector('[data-transform="rotation"]');
+  const left = right.cloneNode(true);
+  left.dataset.transform = "rotationLeft";
+  left.setAttribute("aria-label", "逆时针旋转 90 度");
+  left.onclick = () => transformSelectedArtwork("rotationLeft");
+  right.after(left);
+  const order = document.createElement("div");
+  order.className = "mini-order";
+  order.setAttribute("role", "group");
+  order.setAttribute("aria-label", "本层素材，从左到右由后到前，拖动六点手柄排序");
+  document.querySelector(".mini-edit-hint").after(order);
+  return compact => {
+    left.hidden = order.hidden = !compact;
+  };
+}
+
+function syncMiniOrder() {
+  const order = document.querySelector(".mini-order");
+  if (!order || order.hidden) return;
+  const pieces = visiblePieces(active);
+  order.replaceChildren();
+  for (const piece of pieces) {
+    const current = piece === selected;
+    const tile = document.createElement("div");
+    tile.className = "mini-order-tile";
+    const card = document.createElement("button");
+    card.className = "mini-order-card";
+    card.setAttribute("aria-label", piece.name);
+    card.setAttribute("aria-pressed", String(current));
+    const image = document.createElement("img");
+    image.src = thumbnail(piece);
+    image.alt = "";
+    image.draggable = false;
+    card.append(image);
+    card.onclick = () => {
+      if (piece !== selected) choose(active, piece, false);
+    };
+    tile.append(card);
+    const lock = document.createElement("button");
+    lock.className = "mini-order-lock";
+    lock.setAttribute("aria-pressed", String(Boolean(piece.orderLocked)));
+    lock.setAttribute("aria-label", (piece.orderLocked ? "解锁排序 " : "锁定排序 ") + piece.name);
+    lock.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="8.5" width="12" height="9" rx="2"/><path d="M10 12v2M7 8V5.5a3 3 0 0 1 6 0v' + (piece.orderLocked ? '3' : '.2') + '"/></svg>';
+    lock.onclick = () => {
+      remember();
+      piece.orderLocked = !piece.orderLocked;
+      syncMiniOrder();
+    };
+    tile.append(lock);
+    if (!piece.orderLocked) bindMiniOrderDrag(order, tile, pieces, piece);
+    order.append(tile);
+  }
+}
+
+function bindMiniOrderDrag(order, tile, pieces, piece) {
+  const grip = document.createElement("span");
+  grip.className = "mini-order-grip";
+  grip.setAttribute("role", "button");
+  grip.tabIndex = 0;
+  grip.setAttribute("aria-label", `拖动${piece.name}排序，向左移后，向右移前`);
+  grip.innerHTML = '<svg viewBox="0 0 20 14" aria-hidden="true"><path d="M2 4h16M2 10h16" stroke="currentColor" stroke-width="3.5" stroke-dasharray="3.5 2.5" fill="none"/></svg>';
+  tile.append(grip);
+  let drag;
+  const index = pieces.indexOf(piece);
+  const movable = pieces.filter(item => !item.orderLocked);
+  grip.onkeydown = event => {
+    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    event.preventDefault();
+    const next = movable[movable.indexOf(piece) + (event.key === "ArrowLeft" ? -1 : 1)];
+    if (next) {
+      reorderArtwork(active, piece, next);
+      order.querySelector('.mini-order-card[aria-pressed="true"] ~ .mini-order-grip')?.focus({ preventScroll: true });
+    }
+  };
+  tile.onpointerdown = event => {
+    if (event.button !== 0 || drag || event.target.closest(".mini-order-lock") || movable.length < 2) return;
+    if (piece !== selected && !grip.contains(event.target)) return;
+    const centers = Array.from(order.children, item => {
+      const bounds = item.getBoundingClientRect();
+      return bounds.left + bounds.width / 2;
+    });
+    drag = { id: event.pointerId, x: event.clientX, centers, target: index };
+    if (event.isTrusted) tile.setPointerCapture(event.pointerId);
+  };
+  tile.onpointermove = event => {
+    if (event.pointerId !== drag?.id) return;
+    const { centers } = drag;
+    const x = clamp(centers[index] + event.clientX - drag.x, centers[0], centers[centers.length - 1]);
+    tile.style.transform = `translateX(${x - centers[index]}px)`;
+    tile.classList.add("is-moving");
+    let target = index;
+    for (let i = 0; i < pieces.length; i++) {
+      if (!pieces[i].orderLocked && Math.abs(x - centers[i]) < Math.abs(x - centers[target])) target = i;
+    }
+    drag.target = target;
+    const preview = artworkOrder(pieces, piece, pieces[target]);
+    for (const [i, item] of pieces.entries()) {
+      if (item === piece || item.orderLocked) continue;
+      const dest = preview.indexOf(item);
+      order.children[i].style.transform = `translateX(${centers[dest] - centers[i]}px)`;
+    }
+  };
+  function finish(event) {
+    if (event.pointerId !== drag?.id) return;
+    const { target } = drag;
+    drag = null;
+    tile.classList.remove("is-moving");
+    for (const item of order.children) item.style.transform = "";
+    if (event.type === "pointerup" && target !== index) reorderArtwork(active, piece, pieces[target]);
+  }
+  tile.onpointerup = tile.onpointercancel = tile.onlostpointercapture = finish;
+}
+
 function setupMiniDetailSheet() {
   const sidebar = document.querySelector(".editor-sidebar");
   const bar = sidebar.querySelector(".mini-editor-bar");
@@ -497,10 +612,15 @@ function setupMiniDetailSheet() {
   const tabs = bar.querySelector(".editor-tabs");
   const modeSwitch = $("structure-tools").querySelector(".mode-switch");
   modeSwitch.dataset.detailTab = "structure-tab";
-
+  const editHint = document.createElement("p");
+  editHint.className = "mini-edit-hint";
+  editHint.hidden = true;
+  editHint.textContent = "请先在画布或图层中选中要编辑的素材";
+  $("settings").after(editHint);
+  const syncArtworkControls = setupMiniArtworkControls();
 
   for (const [tab, panel, options] of [
-    ["layers-tab", $("layer-tools"), [["layers", "图层"], ["library", "素材库"]]],
+    ["layers-tab", $("layer-tools"), [["layers", "图层"], ["library", "素材库"], ["edit", "编辑"]]],
     ["lighting-tab", $("lighting-tools"), [["lighting", "光影"], ["effects", "特效"]]]
   ]) {
     const group = document.createElement("div");
@@ -542,7 +662,7 @@ function setupMiniDetailSheet() {
   const sheetHeight = "--mini-detail-edit-height";
   sidebar.addEventListener("focusin", event => {
     if (!sidebar.classList.contains("is-detail-open") ||
-        !event.target.matches('.light-controls input[type="number"]') ||
+        !event.target.matches('.light-controls input[type="number"], #piece-scale input[type="number"]') ||
         sidebar.style.getPropertyValue(sheetHeight)) return;
     // Hold the current height through the keyboard opening and closing.
     sidebar.style.setProperty(sheetHeight, sidebar.getBoundingClientRect().height + "px");
@@ -567,6 +687,44 @@ function setupMiniDetailSheet() {
     sidebar.classList.add("is-detail-open");
   });
 
+  let touch;
+  let previousTap;
+  canvas.addEventListener("pointerdown", event => {
+    if (!useCompactMiniEditor() || event.button !== 0 || !selected) {
+      previousTap = touch = null;
+      return;
+    }
+    touch = { id: event.pointerId, piece: selected, x: event.clientX, y: event.clientY, time: event.timeStamp };
+  });
+  function cancelTap() {
+    previousTap = touch = null;
+  }
+  canvas.addEventListener("pointercancel", cancelTap);
+  canvas.addEventListener("touchstart", event => {
+    if (event.touches.length > 1) cancelTap();
+  }, { passive: true });
+  canvas.addEventListener("pointermove", event => {
+    if (touch && Math.hypot(event.clientX - touch.x, event.clientY - touch.y) >= 6) cancelTap();
+  });
+  canvas.addEventListener("pointerup", event => {
+    const tap = touch;
+    touch = null;
+    if (!tap || tap.id !== event.pointerId || tap.piece !== selected ||
+        event.timeStamp - tap.time > 350 || Math.hypot(event.clientX - tap.x, event.clientY - tap.y) >= 6 ||
+        findPiece(coordinates(event), projection(canvas.width, canvas.height))?.piece !== selected) {
+      previousTap = null;
+      return;
+    }
+    if (previousTap?.piece !== selected || event.timeStamp - previousTap.time > 350 ||
+        Math.hypot(tap.x - previousTap.x, tap.y - previousTap.y) > 24) {
+      previousTap = { ...tap, time: event.timeStamp };
+      return;
+    }
+    previousTap = null;
+    bar.querySelector('[data-detail-option="edit"]').click();
+    $("layers-tab").click();
+  });
+
   function overflowsCollapsedSheet(panel) {
     // The panel can briefly be shorter while the sheet is sliding in.
     const remainingGrowth = Math.max(0, innerHeight / 3 - sidebar.getBoundingClientRect().height);
@@ -580,7 +738,7 @@ function setupMiniDetailSheet() {
     draggingSheetRange = Boolean(event.target.closest('input[type="range"], .mini-light-track'));
     if (draggingSheetRange || !sidebar.classList.contains("is-detail-open") || sidebar.classList.contains("is-detail-expanded") ||
         event.touches.length !== 1 ||
-        event.target.closest('input, select, .layer-handle, .dock-piece[aria-pressed="true"]')) return;
+        event.target.closest('input, select, .layer-handle, .mini-order, .dock-piece[aria-pressed="true"]')) return;
     const panel = sidebar.querySelector('[role="tabpanel"]:not([hidden])');
     if (!overflowsCollapsedSheet(panel)) return;
     const finger = event.touches[0];
@@ -640,6 +798,8 @@ function setupMiniDetailSheet() {
     clearTimeout(closeTimer);
     sidebar.style.removeProperty(sheetHeight);
     sidebar.classList.remove("is-detail-open", "is-detail-closing", "is-detail-expanded");
+    syncArtworkControls(compact);
+    editHint.hidden = !compact;
     close.hidden = !compact;
     bar.hidden = !compact;
     if (compact) {
@@ -701,7 +861,7 @@ function setupMiniButtonPress() {
 
 function setupMiniTool() {
   const syncDetailLayout = setupMiniDetailSheet();
-  setupMiniLightSliders();
+  setupMiniSliders();
   setupMiniButtonPress();
   setupMiniToolSelects();
   setupMiniToolColor();
@@ -799,8 +959,17 @@ function setupMiniTool() {
   window.addEventListener("resize", updateMiniToolSafeArea);
 }
 
-function setupMiniLightSliders() {
-  for (const range of document.querySelectorAll('.light-controls input[type="range"]')) {
+function setupMiniSliders() {
+  const sizeInput = $("piece-scale").querySelector('input[type="number"]');
+  sizeInput.inputMode = "numeric";
+  sizeInput.enterKeyHint = "done";
+  sizeInput.addEventListener("click", () => {
+    if (!useCompactMiniEditor()) return;
+    sizeInput.focus({ preventScroll: true });
+    sizeInput.select();
+  });
+
+  for (const range of document.querySelectorAll('.light-controls input[type="range"], #scale')) {
     const track = document.createElement("div");
     track.className = "mini-light-track";
     track.setAttribute("role", "slider");
@@ -822,6 +991,7 @@ function setupMiniLightSliders() {
     let pointer;
     track.onpointerdown = event => {
       if (event.button !== 0 || event.target === range || pointer !== undefined) return;
+      if (document.activeElement === sizeInput) sizeInput.blur();
       pointer = event.pointerId;
       if (event.isTrusted) track.setPointerCapture(pointer);
       pick(event);

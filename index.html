@@ -6,10 +6,10 @@
 <meta name="description" content="用前后错落的图片，布置属于你的微缩场景。">
 <title>夹心饼干盒 · 2.5D 场景工坊</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/coin-favicon.svg?v=2">
-<link rel="stylesheet" href="style.css?v=nabi-carnival">
+<link rel="stylesheet" href="style.css?v=layer-hint">
 <script defer src="art.js?v=independent-base-shape"></script>
 <script defer src="gif.js?v=full-resolution"></script>
-<script defer src="app.js?v=nabi-stardust"></script>
+<script defer src="app.js?v=layer-limit-6"></script>
 </head>
 <body>
 <header class="bar">
@@ -188,19 +188,6 @@
           <label for="frame-depth">进深</label><input id="frame-depth" type="range" min="30" max="260" value="144">
           <label for="frame-rim">边框粗细</label><input id="frame-rim" type="range" min="8" max="80" value="26">
         </div>
-        <div class="sticker-section">
-          <details class="library-disclosure" open>
-            <summary aria-label="外框贴纸">
-              <svg class="sticker-chevron" viewBox="0 0 14 12" aria-hidden="true"><path d="M3 2.3 Q6.9 3.8 10.8 6.1 Q7 8.7 3.2 9.8 Q2.6 6 3 2.3 Z"/></svg>
-              <svg class="sticker-title" aria-hidden="true"><use href="assets/editor-tabs.svg?v=sticker-title#sticker-title"/></svg>
-            </summary>
-            <div id="sticker-library" class="base-library sticker-library" role="group" aria-label="外框贴纸库">
-              <button id="upload-stickers" aria-label="上传贴纸">上传</button>
-            </div>
-            <input id="sticker-files" type="file" accept="image/*" multiple hidden>
-          </details>
-          <button id="delete-sticker" hidden class="text-button" title="删除所选项 (Delete 或 Backspace)" aria-keyshortcuts="Delete Backspace">删除所选贴纸</button>
-        </div>
       </section>
     </div>
     <section class="panel" id="lighting-tools" role="tabpanel" aria-labelledby="lighting-tab" hidden>
@@ -217,7 +204,8 @@
     </section>
     <div id="layer-tools" role="tabpanel" aria-labelledby="layers-tab" hidden>
       <section class="panel">
-        <div id="layers" class="layers" role="group" aria-label="图层"></div>
+        <p id="layer-order-hint">拖动图层或素材，可调整前后顺序。</p>
+        <div id="layers" class="layers" role="group" aria-label="图层" aria-describedby="layer-order-hint"></div>
         <div class="layer-actions">
           <span class="layer-tip" data-layer-tip="支持多选">
             <button id="upload" type="button" aria-description="支持多选"><b aria-hidden="true">＋</b> <span id="upload-label">导入图片</span></button>
@@ -242,10 +230,12 @@
         </div>
         <details id="paper-asset-library" class="library-disclosure asset-library" open>
           <summary aria-label="素材库">
-            <svg class="sticker-chevron" viewBox="0 0 14 12" aria-hidden="true"><path d="M3 2.3 Q6.9 3.8 10.8 6.1 Q7 8.7 3.2 9.8 Q2.6 6 3 2.3 Z"/></svg>
-            <svg class="sticker-title asset-library-title" aria-hidden="true"><use href="assets/editor-tabs.svg?v=asset-library-title#asset-library-title"/></svg>
+            <svg class="library-chevron" viewBox="0 0 14 12" aria-hidden="true"><path d="M3 2.3 Q6.9 3.8 10.8 6.1 Q7 8.7 3.2 9.8 Q2.6 6 3 2.3 Z"/></svg>
+            <svg class="asset-library-title" aria-hidden="true"><use href="assets/editor-tabs.svg?v=asset-library-title#asset-library-title"/></svg>
           </summary>
-          <p class="empty">暂无素材</p>
+          <div id="asset-grid" class="base-library" role="group" aria-label="素材列表">
+            <button id="upload-asset" aria-label="上传素材">上传</button>
+          </div>
         </details>
       </section>
     </div>
