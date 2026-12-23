@@ -43,7 +43,7 @@ let pendingRotationSound;
 let hoveredArtwork = null;
 let paperFlip = null;
 const paperFlipDuration = 360;
-let sceneTitle = "纸盒剧场";
+let sceneTitle = "纸盒剧场 · 姆明";
 let exampleLoad;
 let statusTimer;
 let sceneVersion = 0;
@@ -143,7 +143,7 @@ for (const event of ["change", "focusout"]) {
   });
 }
 document.addEventListener("keydown", event => {
-  if (event.defaultPrevented || event.isComposing || $("workspace").inert || $("confirm-dialog").open ||
+  if (event.defaultPrevented || event.isComposing || $("workspace").inert || $("confirm-dialog").open || $("example-dialog").open ||
       event.target.closest?.('textarea, [contenteditable], input:not([type="range"]):not([type="color"]):not([type="file"])')) return;
   const key = event.key.toLowerCase();
   if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === "z" || key === "y")) {
@@ -304,7 +304,7 @@ function placement(piece) {
 }
 
 function canTransformArtwork(piece) {
-  return Boolean(piece && !piece.surround && !(piece.frameOnly && piece.art === paperBacking));
+  return Boolean(piece && !piece.surround && !piece.fitOpening);
 }
 
 function rotatedArtworkSize(piece) {
@@ -340,7 +340,7 @@ function artworkImage(piece) {
 }
 
 function frameArtworkSize(piece) {
-  if (piece.frameOnly && piece.art === paperBacking) {
+  if (piece.fitOpening) {
     return [frame.width - frame.rim * 2, frame.height - frame.rim * 2];
   }
   return rotatedArtworkSize(piece);
@@ -530,7 +530,7 @@ function drawFrame(target, width, height, camera, ray, flip, exporting, effectTi
 
   const frameLayers = projectedLayers();
   const backing = frameLayers.find(layer => layer.key.defaultBacking && layer.z === depth)?.pieces.find(piece =>
-    piece.art === paperBacking && piece.x <= -openingX && piece.y <= -openingY &&
+    piece.piece.fitOpening && piece.x <= -openingX && piece.y <= -openingY &&
     piece.x + piece.width >= openingX && piece.y + piece.height >= openingY);
   if (backing) {
     // Cover the closed opening under both the frame and the artwork. At steep
@@ -762,10 +762,10 @@ function drawFrameLayers(target, camera, frameLayers, mouth, ray, flip,
   const openingW = frame.width - frame.rim * 2;
   const openingH = frame.height - frame.rim * 2;
   const loop = typeof time === "object" ? time : null;
-  const copies = loop && (sceneEffect === "snow" || sceneEffect === "foam") ? 3 : 1;
+  const copies = loop && (sceneEffect === "snow" || sceneEffect === "foam" || sceneEffect === "sakura") ? 3 : 1;
   const particles = sceneEffect === "none" ? []
     : sceneEffect === "snow" && loop ? snowLoopParticles
-    : sceneEffect === "foam" ? (loop ? foamLoopParticles : foamByDepth) : particlesByDepth;
+    : (sceneEffect === "foam" || sceneEffect === "sakura") ? (loop ? foamLoopParticles : foamByDepth) : particlesByDepth;
   let nextParticle = 0;
   function drawParticlesBehind(depth) {
     while (nextParticle < particles.length && particles[nextParticle].depth * frame.depth >= depth) {
@@ -843,7 +843,7 @@ function draw(target, width, height, exporting = false, effectTime) {
     drawFrame(target, width, height, camera, ray, flip, exporting, effectTime);
     drawStickers(target, camera, flip);
   } else drawGroundedScene(target, width, height, camera, ray, flip, exporting);
-  if (selected && !exporting) drawSelection(target, camera);
+  if (selected && !exporting) return drawSelection(target, camera);
 }
 
 function paintEffectParticles(target, effect, width, height, time, count = effectParticles.length, thumbnail = false) {
@@ -868,6 +868,24 @@ function paintEffectParticle(target, effect, width, height, time, particle, thum
   target.beginPath();
 
   switch (effect) {
+    case "sakura": {
+      const fall = wrap(y + time * (cycle ? 1 / cycle : .075 + speed * .08));
+      const angle = periodicAngle * 3 + phase;
+      const radius = thumbnail ? 4 + size * 3 : 3 + size * 5;
+      target.save();
+      target.translate(px + wobble * (thumbnail ? 7 : 12 + speed * 18), (fall - .5) * (height + 24));
+      target.rotate(angle + wobble * .6);
+      target.scale(radius * (.25 + .75 * Math.abs(Math.cos(angle))), radius);
+      target.moveTo(0, 1);
+      target.bezierCurveTo(-.72, .48, -.8, -.55, -.23, -1);
+      target.lineTo(0, -.68);
+      target.lineTo(.23, -1);
+      target.bezierCurveTo(.8, -.55, .72, .48, 0, 1);
+      target.fillStyle = speed < .38 ? "#ed69a1" : speed < .72 ? "#ffaccb" : "#ffe2ec";
+      target.fill();
+      target.restore();
+      break;
+    }
     case "snow": {
       const fall = wrap(y + time * (cycle ? 1 / cycle : .055 + speed * .09));
       const drift = px + wobble * (3 + size * 9);
@@ -1045,6 +1063,31 @@ function rotationHandle(corners) {
     angle: Math.atan2(dx, -dy) };
 }
 
+const selectionActions = $("selection-actions");
+
+function positionSelectionActions(corners) {
+  const xs = corners.map(([x]) => x * canvas.clientWidth / canvas.width);
+  const ys = corners.map(([, y]) => y * canvas.clientHeight / canvas.height);
+  const width = selectionActions.offsetWidth;
+  const height = selectionActions.offsetHeight;
+  const center = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const left = clamp(center - width / 2, 0, canvas.clientWidth - width);
+  const below = Math.max(...ys) + 22;
+  const bottom = canvas.parentElement.clientHeight - canvas.offsetTop - height - 12;
+  const above = Math.min(...ys) - height - 22;
+  let top = below;
+  if (below > bottom && above >= 0) top = above;
+  if (canTransformArtwork(selected)) {
+    const handle = rotationHandle(corners);
+    const y = handle.handleY * canvas.clientHeight / canvas.height;
+    if (Math.abs(y - (top + height / 2)) < height / 2 + 22) {
+      top = top === above ? y - height - 22 : y + 22;
+    }
+  }
+  selectionActions.style.left = Math.round(canvas.offsetLeft + left) + "px";
+  selectionActions.style.top = Math.round(canvas.offsetTop + clamp(top, 0, bottom)) + "px";
+}
+
 function drawSelection(target, camera) {
   const pixel = canvas.width / canvas.clientWidth;
   if (mode === "frame" && !selected.sticker) drawFrameOverflow(target, camera, pixel);
@@ -1087,6 +1130,7 @@ function drawSelection(target, camera) {
     target.strokeStyle = "#274337";
     target.stroke();
   }
+  return corners;
 }
 
 function animateSceneEffect(now) {
@@ -1106,7 +1150,9 @@ function paintPreview() {
   renderFrame = 0;
   if (!canvas.width || !canvas.height) return;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  draw(ctx, canvas.width, canvas.height);
+  const corners = draw(ctx, canvas.width, canvas.height);
+  selectionActions.hidden = !corners;
+  if (corners) positionSelectionActions(corners);
   if (paperFlip && !reducedMotion.matches) render();
   if (!effectFrame && mode === "frame" && sceneEffect !== "none" && !reducedMotion.matches) {
     effectFrame = requestAnimationFrame(animateSceneEffect);
@@ -1522,14 +1568,10 @@ function moveLayer(from, to) {
   refresh();
 }
 
-async function reset(scene, confirmChanges = true) {
+async function reset(confirmChanges = true) {
   if ($("workspace").inert) return;
   const hasContent = base.art || stickerLayer.pieces.length || layers.some(layer => layer.pieces.length);
-  const clearing = scene === "blank";
-  if (confirmChanges && hasContent && !await confirmAction(
-    clearing ? "清空当前场景？可先下载当前作品。" : "载入示例并替换当前场景？可先下载当前作品。",
-    clearing ? "清空" : "载入示例"
-  )) return;
+  if (confirmChanges && hasContent && !await confirmAction("清空当前场景？可先下载当前作品。", "清空")) return;
   if ($("workspace").inert) return;
   if (confirmChanges) remember();
   sceneVersion++;
@@ -1551,23 +1593,7 @@ async function reset(scene, confirmChanges = true) {
   ];
   sceneTitle = "我的场景";
   mode = "frame";
-  if (scene === "example") {
-    const loadingMessage = "正在载入纸盒示例…";
-    const version = sceneVersion;
-    $("workspace").inert = true;
-    notify(loadingMessage, 0);
-    updateHistoryButtons();
-    exampleLoad = loadMoominExample(version).catch(error => {
-      console.error("Unable to load Moomin example", error);
-      if (version === sceneVersion) notify("姆明示例加载失败");
-    }).finally(() => {
-      if (version !== sceneVersion) return;
-      if ($("status").textContent === loadingMessage) notify("", 0);
-      $("workspace").inert = false;
-      updateHistoryButtons();
-    });
-  }
-  view = { ...views.frame[clearing ? "front" : "angled"] };
+  view = { ...views.frame.front };
   gesture = null;
   active = lastSceneLayer = layers[0];
   selected = null;
@@ -1900,7 +1926,7 @@ function startPaperHover(event) {
   if (event.pointerType !== "mouse" || event.buttons || reducedMotion.matches) return;
   const hit = findPiece(coordinates(event), projection(canvas.width, canvas.height));
   const piece = hit?.piece;
-  if (!piece || piece.surround || (piece.frameOnly && piece.art === paperBacking)) {
+  if (!piece || piece.surround || piece.fitOpening) {
     hoveredArtwork = null;
     return;
   }
@@ -2104,8 +2130,16 @@ layerTrash.ondrop = event => {
   if (material) removeLayerPiece(material.layer, material.piece);
   else void deleteLayer(layer);
 };
-$("blank").onclick = () => reset("blank");
-$("example").onclick = () => reset("example");
+$("blank").onclick = () => reset();
+const exampleDialog = $("example-dialog");
+$("example").onclick = () => {
+  exampleDialog.returnValue = "cancel";
+  exampleDialog.showModal();
+};
+exampleDialog.addEventListener("close", () => {
+  const example = sceneExamples[exampleDialog.returnValue];
+  if (example) void chooseExample(example);
+});
 $("upload").onclick = () => {
   if (selected && active !== stickerLayer) $("replacement").click();
   else if (remainingLayerImages(active)) $("files").click();
@@ -2334,6 +2368,21 @@ function removeSelected() {
   if (selected) removeLayerPiece(active, selected);
 }
 
+$("copy-selection").onclick = () => {
+  if (!selected) return;
+  if (!remainingLayerImages(active)) return notifyLayerImageLimit();
+  remember();
+  const copy = copyPiece(selected);
+  if (canTransformArtwork(copy)) {
+    const { x } = placement(copy);
+    const y = pieceY(copy);
+    movePiece(copy, x + (x > 0 ? -12 : 12), y + (y > 0 ? -12 : 12));
+  }
+  active.pieces.splice(active.pieces.indexOf(selected) + 1, 0, copy);
+  choose(active, copy);
+};
+$("confirm-selection").onclick = () => choose(active);
+$("delete-selection").onclick = removeSelected;
 $("delete-sticker").onclick = removeSelected;
 $("perspective").onclick = () => {
   perspective = !perspective;
@@ -2507,7 +2556,8 @@ const sceneEffects = [
   ["snow", "下雪"],
   ["foam", "泡沫"],
   ["rain", "下雨"],
-  ["stardust", "星尘"]
+  ["stardust", "星尘"],
+  ["sakura", "樱花"]
 ];
 
 for (const [effect, name] of sceneEffects) {
@@ -2723,7 +2773,7 @@ const moominExample = {
     {
       "name": "背板",
       "pieces": [
-        {"name": "黑卡背板", "width": 608, "height": 192, "scale": 1, "x": 0, "frameOnly": true, "frame": {"x": 0, "y": 0, "scale": 1}, "asset": "backing"}
+        {"name": "黑卡背板", "width": 608, "height": 192, "scale": 1, "x": 0, "frameOnly": true, "fitOpening": true, "frame": {"x": 0, "y": 0, "scale": 1}, "asset": "backing"}
       ],
       "position": 1,
       "defaultBacking": true
@@ -2766,7 +2816,7 @@ const moominExample = {
   },
   "sceneEffect": "snow",
   "mode": "frame",
-  "sceneTitle": "纸盒剧场",
+  "sceneTitle": "纸盒剧场 · 姆明",
   "view": {
     "yaw": 0.0683586741865424,
     "pitch": -0.057519118317596485
@@ -2778,12 +2828,171 @@ const moominExample = {
   "previewZoom": 1
 };
 
-async function loadMoominExample(version) {
-  const state = moominExample;
+function animeCharacter(name, asset, width, height, x, y, frameScale) {
+  const scale = .34;
+  return {
+    name, asset, width: width * scale, height: height * scale,
+    x: x * .7, scale: .7,
+    frame: { x, y, scale: frameScale }
+  };
+}
+
+function animeBackground(name, asset, position, sourceHeight) {
+  // Bottom-align the cropped layers with the original 1652 × 952 sky.
+  const height = sourceHeight * 340 / 952;
+  return {
+    name, position,
+    pieces: [{
+      name, asset, width: 590, height, x: 0, scale: .58,
+      frame: { x: 0, y: (340 - height) / 2, scale: 1 }
+    }]
+  };
+}
+
+const animeExample = {
+  layers: [
+    {
+      name: "前景人物", position: .12,
+      pieces: [
+        animeCharacter("樋口师父", "kimono", 227, 677, -251.79, 34.01, 1.186),
+        animeCharacter("棒打鸳鸯者", "glasses", 200, 629, -19.2, 38.09, 1.24),
+        animeCharacter("明石", "blue-dress", 191, 592, 58.91, 48.14, 1.21),
+        animeCharacter("小津", "straw-hat", 291, 630, 169.7, 40.54, 1.209)
+      ]
+    },
+    {
+      name: "后排人物", position: .26,
+      pieces: [
+        animeCharacter("羽贯小姐", "black-shirt", 159, 617, -171.02, 46.87, 1.035),
+        animeCharacter("城崎学长", "orange-shirt", 218, 656, -101.15, 40.54, 1.049),
+        animeCharacter("猫咪拉面老板", "apron", 203, 647, 256.91, 32.94, 1)
+      ]
+    },
+    animeBackground("樱花树", "cherry-tree", .46, 518),
+    animeBackground("钟楼建筑", "clock-tower", .73, 790),
+    {
+      name: "背板", position: 1, defaultBacking: true,
+      pieces: [{
+        name: "渐变樱花天空", asset: "cherry-sky", width: 590, height: 340,
+        frameOnly: true, fitOpening: true, x: 0, scale: 1, frame: { x: 0, y: 0, scale: 1 }
+      }]
+    }
+  ],
+  stickers: [],
+  activeIndex: 0,
+  lastLayerIndex: 0,
+  selectedIndex: -1,
+  frame: { ...defaultFrame, width: 622, height: 372, depth: 64, rim: 16, color: "#593b48" },
+  colors: { ...frameColors, paper: "#593b48" },
+  light: { direction: 240, tilt: 17, strength: 48 },
+  sceneEffect: "sakura",
+  mode: "frame",
+  sceneTitle: "谷子 · 四曡半神话大系",
+  view: { ...views.frame.front },
+  modeViews: {},
+  perspective: false,
+  previewZoom: 1
+};
+
+function loadExampleImage(folder, asset) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = reject;
+    image.src = `assets/${folder}/${asset}.png`;
+  });
+}
+
+const nabiFrame = { ...defaultFrame, width: 620, height: 480, depth: 84, rim: 42, color: "#f5e6ca" };
+
+function carnivalProp(name, asset, width, height, x, y) {
+  return { name, asset, width, height, x: x * .65, scale: .65, frame: { x, y, scale: 1 } };
+}
+
+function carnivalSticker(name, asset, width, height, x, y) {
+  return { name, asset, width, height, x: x / nabiFrame.width, y: y / nabiFrame.height, scale: 1, sticker: true };
+}
+
+const nabiExample = {
+  layers: [
+    { name: "彩旗与招牌", position: .06, pieces: [
+      carnivalProp("三角彩旗", "flags", 502, 86, -8, -147),
+      carnivalProp("嘉年华路牌", "sign", 169, 88, 180, -53)
+    ] },
+    { name: "舞台前景", position: .19, pieces: [
+      carnivalProp("旋转木马", "carousel", 184, 235, -202, 76),
+      carnivalProp("金色弯月", "moon", 90, 103, 147, 109)
+    ] },
+    { name: "马戏团", position: .4, pieces: [
+      carnivalProp("蓝色帐篷", "booth", 103, 154, -113, 61),
+      carnivalProp("星星大象", "elephant", 229, 166, 154, 41),
+      carnivalProp("红顶帐篷", "tent", 128, 145, 0, 70)
+    ] },
+    { name: "游乐园", position: .7, pieces: [
+      carnivalProp("松树林", "pines", 538, 142, 0, 38),
+      carnivalProp("摩天轮", "wheel", 288, 287, -109, -75)
+    ] },
+    { name: "背板", position: 1, defaultBacking: true, pieces: [
+      { ...carnivalProp("蓝色舞台", "sky", 536, 396, 0, 0), frameOnly: true, fitOpening: true }
+    ] }
+  ],
+  stickers: [
+    carnivalSticker("薄荷绿帷幔", "valance", 537, 34, 0, -192),
+    carnivalSticker("左立柱", "left-column", 54, 414, -288, 9),
+    { ...carnivalSticker("右立柱", "right-column", 54, 414, 288, 9), rotation: Math.PI },
+    carnivalSticker("嘉年华门楣", "pediment", 455, 84, 0, -238),
+    carnivalSticker("左侧鹿纹饰板", "left-deer", 78, 45, -267, -219),
+    carnivalSticker("右侧鹿纹饰板", "right-deer", 78, 45, 267, -219)
+  ],
+  activeIndex: 0, lastLayerIndex: 0, selectedIndex: -1,
+  frame: nabiFrame,
+  colors: { ...frameColors, paper: nabiFrame.color },
+  light: { direction: 315, tilt: 25, strength: 36 },
+  sceneEffect: "stardust",
+  mode: "frame",
+  sceneTitle: "应援 · Nabi嘉年华演唱会",
+  view: { ...views.frame.front },
+  modeViews: {},
+  perspective: false,
+  previewZoom: 1
+};
+
+const sceneExamples = {
+  moomin: {
+    state: moominExample,
+    async loadArt(asset) {
+      return asset === "backing" ? paperBacking
+        : (await loadPaperAsset(paperDioramaCutouts.find(item => item.id === asset))).art;
+    }
+  },
+  anime: { state: animeExample, loadArt: asset => loadExampleImage("anime-diorama", asset) },
+  nabi: { state: nabiExample, loadArt: asset => loadExampleImage("nabi-carnival", asset) }
+};
+
+async function chooseExample(example) {
+  const workspace = $("workspace");
+  if (workspace.inert) return;
+  const hasContent = base.art || stickerLayer.pieces.length || layers.some(layer => layer.pieces.length);
+  const title = example.state.sceneTitle;
+  if (hasContent && !await confirmAction(`载入${title}并替换当前场景？可先下载当前作品。`, "载入示例")) return;
+  if (workspace.inert) return;
+  const loadingMessage = `正在载入${title}…`;
+  workspace.inert = true;
+  notify(loadingMessage, 0);
+  updateHistoryButtons();
+  exampleLoad = loadExample(example).catch(error => {
+    console.error("Unable to load scene example", error);
+    notify(`${title}加载失败`);
+  }).finally(() => {
+    if ($("status").textContent === loadingMessage) notify("", 0);
+    workspace.inert = false;
+    updateHistoryButtons();
+  });
+}
+
+async function loadExample({ state, loadArt }) {
   async function hydratePiece({ asset, ...piece }) {
-    const art = asset === "backing" ? paperBacking
-      : (await loadPaperAsset(paperDioramaCutouts.find(item => item.id === asset))).art;
-    return copyPiece({ ...piece, art });
+    return copyPiece({ ...piece, art: await loadArt(asset) });
   }
   const [exampleLayers, stickers] = await Promise.all([
     Promise.all(state.layers.map(async layer => ({
@@ -2792,7 +3001,12 @@ async function loadMoominExample(version) {
     }))),
     Promise.all(state.stickers.map(hydratePiece))
   ]);
-  if (version !== sceneVersion) return;
+  remember();
+  sceneVersion++;
+  rangeEdit = null;
+  gesture = null;
+  delete modeViews.base;
+  delete modeViews.frame;
   layers = exampleLayers;
   stickerLayer.pieces = stickers;
   active = state.activeIndex < 0 ? stickerLayer : layers[state.activeIndex];
@@ -2988,7 +3202,7 @@ function resizeCanvas() {
 
 resizeCanvas();
 new ResizeObserver(resizeCanvas).observe(canvas);
-reset("blank", false);
+reset(false);
 void loadSceneRenderer();
 
 const editorTabs = [...document.querySelectorAll(".editor-tabs [role=tab]")];
@@ -3259,7 +3473,7 @@ function syncSceneAmbience() {
     gain.disconnect();
     source.stop();
   }
-  if (effect === "none" || interactionAudio.state !== "running") return;
+  if (effect === "none" || effect === "sakura" || interactionAudio.state !== "running") return;
   if (!ambienceBuffers.has(effect)) ambienceBuffers.set(effect, buildSceneAmbience(effect));
   const source = interactionAudio.createBufferSource();
   const gain = interactionAudio.createGain();

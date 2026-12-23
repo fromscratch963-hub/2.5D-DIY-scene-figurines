@@ -88,17 +88,23 @@ async function main() {
 
   const assets = path.join(root, "assets");
   const target = path.join(output, "assets");
-  await fs.mkdir(path.join(target, "paper-diorama"), { recursive: true });
+  const artworkFolders = ["paper-diorama", "anime-diorama", "nabi-carnival", "examples"];
+  await fs.mkdir(target, { recursive: true });
   for (const name of ["coin-favicon", "editor-tabs", "editor-tab-divider", "editor-footer-divider", "title-glyphs", "workspace-paper"]) {
     await fs.copyFile(path.join(assets, name + ".svg"), path.join(target, name + ".svg"));
   }
   await fs.copyFile(path.join(__dirname, "mobile-paper.svg"), path.join(target, "mobile-paper.svg"));
-  for (const name of await fs.readdir(path.join(assets, "paper-diorama"))) {
-    if (!/^[a-z-]+\.png$/.test(name)) continue;
-    await fs.copyFile(path.join(assets, "paper-diorama", name), path.join(target, "paper-diorama", name));
+  for (const folder of artworkFolders) {
+    const source = path.join(assets, folder);
+    const destination = path.join(target, folder);
+    await fs.mkdir(destination, { recursive: true });
+    for (const name of await fs.readdir(source)) {
+      if (!/^[a-z-]+\.png$/.test(name)) continue;
+      await fs.copyFile(path.join(source, name), path.join(destination, name));
+    }
   }
   // External macOS volumes can add AppleDouble sidecars when files are copied.
-  for (const folder of [output, target, path.join(target, "paper-diorama")]) {
+  for (const folder of [output, target, ...artworkFolders.map(name => path.join(target, name))]) {
     for (const name of await fs.readdir(folder)) {
       if (name.startsWith("._") || name === ".DS_Store") await fs.unlink(path.join(folder, name));
     }

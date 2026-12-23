@@ -6,10 +6,10 @@
 <meta name="description" content="用前后错落的图片，布置属于你的微缩场景。">
 <title>夹心饼干盒 · 2.5D 场景工坊</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/coin-favicon.svg?v=2">
-<link rel="stylesheet" href="style.css?v=layer-piece-drag">
+<link rel="stylesheet" href="style.css?v=nabi-carnival">
 <script defer src="art.js?v=independent-base-shape"></script>
 <script defer src="gif.js?v=full-resolution"></script>
-<script defer src="app.js?v=example-load-status"></script>
+<script defer src="app.js?v=nabi-stardust"></script>
 </head>
 <body>
 <header class="bar">
@@ -114,6 +114,17 @@
         </div>
       </div>
       <canvas id="scene" aria-describedby="stage-hint" width="720" height="640" tabindex="0" aria-label="场景预览。点击任意可见素材，拖动素材沿底板左右移动，拖动选框四角缩放，拖动空白旋转视角。选中素材后可用左右方向键微调。"></canvas>
+      <div id="selection-actions" role="group" aria-label="素材操作" hidden>
+        <button id="copy-selection" aria-label="复制" title="复制">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
+        </button>
+        <button id="delete-selection" aria-label="删除" title="删除">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 13q0 2 2 2h6q2 0 2-2l1-13M10 10v7m4-7v7"/></svg>
+        </button>
+        <button id="confirm-selection" aria-label="确认" title="确认">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 13 5 5L20 6" stroke-width="2.5"/></svg>
+        </button>
+      </div>
       <div class="preview-zoom">
         <label for="preview-zoom">缩放</label>
         <input id="preview-zoom" type="range" aria-orientation="vertical" min="50" max="200" value="100" step="5">
@@ -253,6 +264,28 @@
   </aside>
 </main>
 <div id="status" role="status"></div>
+<dialog id="example-dialog" aria-labelledby="example-title">
+  <form method="dialog">
+    <h2 id="example-title">选择示例</h2>
+    <div class="example-options">
+      <button value="moomin">
+        <img src="assets/examples/moomin.png" alt="">
+        <span>纸盒剧场 · 姆明</span>
+      </button>
+      <button value="anime">
+        <img src="assets/examples/anime.png?v=group" alt="">
+        <span>谷子 · 四曡半神话大系</span>
+      </button>
+      <button value="nabi">
+        <img src="assets/examples/nabi.png?v=stardust" alt="">
+        <span>应援 · Nabi嘉年华演唱会</span>
+      </button>
+    </div>
+    <div class="confirm-actions">
+      <button value="cancel" autofocus>取消</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="confirm-dialog" aria-labelledby="confirm-message">
   <form method="dialog">
     <p id="confirm-message"></p>
