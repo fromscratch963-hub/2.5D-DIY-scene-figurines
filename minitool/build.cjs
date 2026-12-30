@@ -41,6 +41,7 @@ async function main() {
     '  </button>',
     '</div>'
   ].join("\n"));
+  html = replace(html, 'aria-label="上传素材">上传</button>', 'aria-label="制作素材，上传图片">制作素材</button>');
   html = replace(html, "下载PNG", "保存 PNG");
   html = replace(html, "下载GIF", "保存 GIF");
   html = replace(html, "</body>", [

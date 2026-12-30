@@ -6,10 +6,10 @@
 <meta name="description" content="用前后错落的图片，布置属于你的微缩场景。">
 <title>夹心饼干盒 · 2.5D 场景工坊</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/coin-favicon.svg?v=2">
-<link rel="stylesheet" href="style.css?v=layer-hint">
+<link rel="stylesheet" href="style.css?v=material-1">
 <script defer src="art.js?v=independent-base-shape"></script>
 <script defer src="gif.js?v=full-resolution"></script>
-<script defer src="app.js?v=layer-limit-6"></script>
+<script defer src="app.js?v=material-1"></script>
 </head>
 <body>
 <header class="bar">
@@ -254,6 +254,15 @@
   </aside>
 </main>
 <div id="status" role="status"></div>
+<dialog id="crop-dialog" aria-labelledby="crop-title">
+  <header><strong id="crop-title">制作素材</strong><span id="crop-name"></span></header>
+  <div id="crop-options">
+    <button>智能选区</button><button>自由圈选</button>
+  </div>
+  <div id="crop-hint" aria-live="polite"></div>
+  <div class="crop-stage"><canvas id="crop-view"></canvas></div>
+  <footer><button id="crop-cancel">取消</button><button id="crop-reset">重置</button><button id="crop-apply">确认导入</button></footer>
+</dialog>
 <dialog id="example-dialog" aria-labelledby="example-title">
   <form method="dialog">
     <h2 id="example-title">选择示例</h2>

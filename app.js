@@ -143,7 +143,7 @@ for (const event of ["change", "focusout"]) {
   });
 }
 document.addEventListener("keydown", event => {
-  if (event.defaultPrevented || event.isComposing || $("workspace").inert || $("confirm-dialog").open || $("example-dialog").open ||
+  if (event.defaultPrevented || event.isComposing || $("workspace").inert || $("crop-dialog").open || $("confirm-dialog").open || $("example-dialog").open ||
       event.target.closest?.('textarea, [contenteditable], input:not([type="range"]):not([type="color"]):not([type="file"])')) return;
   const key = event.key.toLowerCase();
   if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === "z" || key === "y")) {
@@ -1707,6 +1707,226 @@ function decodeImage(file) {
   });
 }
 
+function cropImage(piece, position = "") {
+  const dialog = $("crop-dialog");
+  const view = $("crop-view");
+  const source = piece.art;
+  const w = source.width;
+  const h = source.height;
+  const options = Array.from($("crop-options").children);
+  const apply = $("crop-apply");
+  const ctx = view.getContext("2d");
+  const clampTo = (value, max) => Math.max(0, Math.min(value, max));
+  let shape, box, points, drag, path, result = null;
+  $("crop-name").textContent = position + piece.name;
+  $("crop-cancel").textContent = position ? "跳过" : "取消";
+  dialog.showModal();
+
+  // Flood only connected background pixels so enclosed matching colors survive.
+  function removeBackground(seed) {
+    if (!seed) ctx.drawImage(source, 0, 0);
+    const frame = ctx.getImageData(0, 0, w, h);
+    const data = frame.data;
+    const queue = new Int32Array(w * h);
+    let end = 0;
+    const colors = [];
+    function sample(x, y) {
+      const i = (y * w + x) * 4;
+      if (data[i + 3] < 16) return;
+      const match = colors.find(c => Math.abs(c.r - data[i]) + Math.abs(c.g - data[i + 1]) + Math.abs(c.b - data[i + 2]) < 65);
+      if (match) match.count++;
+      else colors.push({ r: data[i], g: data[i + 1], b: data[i + 2], count: 1 });
+    }
+    if (seed) {
+      sample(Math.min(w - 1, Math.floor(seed.x)), Math.min(h - 1, Math.floor(seed.y)));
+    } else {
+      for (let n = 0; n < 64; n++) {
+        const x = Math.floor(w * n / 64);
+        const y = Math.floor(h * n / 64);
+        sample(x, 0);
+        sample(x, h - 1);
+        sample(0, y);
+        sample(w - 1, y);
+      }
+      colors.sort((a, b) => b.count - a.count);
+    }
+    const background = colors.slice(0, 5).filter(c => seed || c.count >= 12);
+    function visit(pixel) {
+      const i = pixel * 4;
+      if (!data[i + 3]) return;
+      for (const color of background) {
+        const dr = data[i] - color.r;
+        const dg = data[i + 1] - color.g;
+        const db = data[i + 2] - color.b;
+        if (dr * dr + dg * dg + db * db > 52 * 52) continue;
+        data[i + 3] = 0;
+        queue[end++] = pixel;
+        break;
+      }
+    }
+    if (seed) {
+      visit(Math.min(h - 1, Math.floor(seed.y)) * w + Math.min(w - 1, Math.floor(seed.x)));
+    } else {
+      for (let x = 0; x < w; x++) {
+        visit(x);
+        visit((h - 1) * w + x);
+      }
+      for (let y = 0; y < h; y++) {
+        visit(y * w);
+        visit(y * w + w - 1);
+      }
+    }
+    for (let n = 0; n < end; n++) {
+      const pixel = queue[n];
+      if (pixel % w) visit(pixel - 1);
+      if (pixel % w < w - 1) visit(pixel + 1);
+      if (pixel >= w) visit(pixel - w);
+      if (pixel < w * (h - 1)) visit(pixel + w);
+    }
+    let left = w, top = h, right = -1, bottom = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (!data[(y * w + x) * 4 + 3]) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = y;
+      }
+    }
+    if (right < 0 || !end) {
+      $("crop-hint").textContent = right < 0 ? "未能分离主体，请点按其他背景或改用自由圈选" : "未找到可移除的背景，请点按背景或改用自由圈选";
+      return;
+    }
+    box = { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+    ctx.putImageData(frame, 0, 0);
+    apply.disabled = false;
+    $("crop-hint").textContent = "点按残留背景继续移除，重置可恢复原图";
+  }
+
+  function outline() {
+    const p = new Path2D();
+    for (const point of points) p.lineTo(point.x, point.y);
+    p.closePath();
+    return p;
+  }
+
+  function paint() {
+    if (shape === "智能选区") return;
+    path = outline();
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(source, 0, 0);
+    apply.disabled = !!drag || !box.width || !box.height || (shape === "自由圈选" && points.length < 3);
+    if (shape === "原图" || !box.width || !box.height || (shape === "自由圈选" && !points.length)) return;
+    ctx.save();
+    ctx.fillStyle = "rgba(25,18,8,.55)";
+    const shade = new Path2D(path);
+    shade.rect(0, 0, w, h);
+    ctx.fill(shade, "evenodd");
+    const unit = w / view.getBoundingClientRect().width;
+    ctx.lineWidth = 3 * unit;
+    ctx.strokeStyle = "#fff";
+    ctx.stroke(path);
+    ctx.lineWidth = unit;
+    ctx.strokeStyle = "#503819";
+    ctx.stroke(path);
+    ctx.restore();
+  }
+
+  function selectShape(name) {
+    shape = name;
+    drag = null;
+    points = [];
+    for (const button of options) button.setAttribute("aria-pressed", button.textContent === name);
+    box = { x: 0, y: 0, width: w, height: h };
+    if (shape === "智能选区") {
+      ctx.clearRect(0, 0, w, h);
+      apply.disabled = true;
+      removeBackground();
+      return;
+    }
+    $("crop-hint").textContent = shape === "原图" ? "直接导入原图，或选择上方工具制作素材" : "沿轮廓画一圈，松开自动闭合。重新绘制可替换选区";
+    paint();
+  }
+
+  function layout() {
+    const stage = view.parentElement;
+    const scale = Math.min(stage.clientWidth / w, stage.clientHeight / h);
+    view.style.width = w * scale + "px";
+    view.style.height = h * scale + "px";
+    paint();
+  }
+
+  function locationInImage(event) {
+    const rect = view.getBoundingClientRect();
+    return { x: clampTo((event.clientX - rect.left) * w / rect.width, w),
+      y: clampTo((event.clientY - rect.top) * h / rect.height, h) };
+  }
+
+  view.width = w;
+  view.height = h;
+  selectShape("原图");
+  layout();
+  window.addEventListener("resize", layout);
+  for (const button of options) button.onclick = () => selectShape(button.textContent);
+  view.onpointerdown = event => {
+    if (drag || event.button !== 0 || shape === "原图") return;
+    if (shape === "智能选区") {
+      removeBackground(locationInImage(event));
+      return;
+    }
+    if (event.isTrusted) view.setPointerCapture(event.pointerId);
+    drag = event.pointerId;
+    points = [];
+    view.onpointermove(event);
+  };
+  view.onpointermove = event => {
+    if (event.pointerId !== drag) return;
+    const { x, y } = locationInImage(event);
+    const previous = points.length ? box : { x, y, width: 0, height: 0 };
+    const left = Math.min(previous.x, x);
+    const top = Math.min(previous.y, y);
+    box = { x: left, y: top, width: Math.max(previous.x + previous.width, x) - left,
+      height: Math.max(previous.y + previous.height, y) - top };
+    points.push({ x, y });
+    paint();
+  };
+  view.onpointerup = view.onpointercancel = view.onlostpointercapture = event => {
+    if (drag === event.pointerId) {
+      drag = null;
+      paint();
+    }
+  };
+  $("crop-reset").onclick = () => selectShape("原图");
+  $("crop-cancel").onclick = () => dialog.close();
+  apply.onclick = () => {
+    result = piece;
+    if (shape !== "原图") {
+      const art = document.createElement("canvas");
+      const left = Math.floor(box.x);
+      const top = Math.floor(box.y);
+      art.width = Math.ceil(box.x + box.width) - left;
+      art.height = Math.ceil(box.y + box.height) - top;
+      const output = art.getContext("2d");
+      output.translate(-left, -top);
+      if (shape === "自由圈选") output.clip(path, "evenodd");
+      output.drawImage(shape === "智能选区" ? view : source, 0, 0);
+      const fit = 200 / Math.max(art.width, art.height);
+      result = { ...piece, art, width: art.width * fit, height: art.height * fit };
+    }
+    dialog.close();
+  };
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => {
+      window.removeEventListener("resize", layout);
+      view.onpointerdown = view.onpointermove = view.onpointerup = view.onpointercancel = view.onlostpointercapture = null;
+      for (const button of options) button.onclick = null;
+      apply.onclick = $("crop-reset").onclick = $("crop-cancel").onclick = null;
+      view.width = view.height = 1;
+      resolve(result);
+    }, { once: true });
+  });
+}
+
 function remainingLayerImages(layer) {
   return Math.max(0, maxLayerImages - layer.pieces.length);
 }
@@ -1723,22 +1943,26 @@ async function importFiles(files, layer) {
   }
   const version = sceneVersion;
   const useFrame = mode === "frame";
-  const pending = await Promise.allSettled(files.map(decodeImage));
-  if (version !== sceneVersion || (layer !== stickerLayer && !layers.includes(layer))) return;
   const capacity = remainingLayerImages(layer);
   const pieces = [];
   let overflow = 0;
   let failed = 0;
-  for (const result of pending) {
-    if (result.status !== "fulfilled") {
-      failed++;
-      continue;
-    }
+  for (const [index, file] of files.entries()) {
     if (pieces.length >= capacity) {
       overflow++;
       continue;
     }
-    const piece = result.value;
+    let decoded;
+    try {
+      decoded = await decodeImage(file);
+    } catch {
+      failed++;
+      continue;
+    }
+    if (version !== sceneVersion) return;
+    const piece = await cropImage(decoded, files.length > 1 ? `${index + 1}/${files.length} · ` : "");
+    if (version !== sceneVersion || (layer !== stickerLayer && !layers.includes(layer))) return;
+    if (!piece) continue;
     const offset = pieces.length * 12;
     if (layer === stickerLayer) {
       piece.sticker = true;
@@ -1761,6 +1985,7 @@ async function importFiles(files, layer) {
     if (active === layer) choose(layer, pieces[pieces.length - 1]);
     else refresh();
   }
+  if (!pieces.length && !failed && !overflow) return;
   const message = [`已导入 ${pieces.length} 张图片`];
   if (overflow) message.push(`每层最多 ${maxLayerImages} 张，${overflow} 张超出上限`);
   if (failed) message.push(`${failed} 张无法使用`);
@@ -2326,7 +2551,9 @@ $("base-file").onchange = async event => {
   const upload = ++baseUpload;
   const version = sceneVersion;
   try {
-    const { art } = await decodeImage(file);
+    const cropped = await cropImage(await decodeImage(file));
+    if (!cropped) return;
+    const { art } = cropped;
     if (upload !== baseUpload || version !== sceneVersion) return;
     remember();
     Object.assign(base, { art, fileName: file.name });
@@ -2352,7 +2579,8 @@ $("replacement").onchange = async event => {
   event.target.value = "";
   if (!file || !original || original.surround) return;
   try {
-    const replacement = await decodeImage(file);
+    const replacement = await cropImage(await decodeImage(file));
+    if (!replacement) return;
     const index = layer.pieces.indexOf(original);
     if (version !== sceneVersion || (layer !== stickerLayer && !layers.includes(layer)) || index === -1) return;
     const fit = Math.max(original.width, original.height) / Math.max(replacement.width, replacement.height);

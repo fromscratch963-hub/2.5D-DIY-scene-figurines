@@ -62,6 +62,13 @@ Use plain JavaScript, HTML, and CSS without adding a framework or dependencies f
 
 - On phones, keep the lighting rows and numeric units aligned throughout editing. Use custom touch tracks to avoid native slider artifacts in the workbench. Keep the sheet height steady during slider drags and numeric editing. Tapping a different object in the preview switches selection, and touch drags begin only after the movement threshold.
 
+## Artwork Creation
+
+- After selecting an image for import, replacement, or base artwork, open 「制作素材」. Keep the original image by default. Offer 「智能选区」 and 「自由圈选」, with contextual instructions directly below the buttons and above the image. Reset restores the original.
+- Keep smart selection fully offline. The current implementation removes connected background colors sampled from the image edges and allows tapping residual background to remove it. Complex backgrounds may need freehand selection.
+- Preserve transparent pixels in cropped artwork. Cancel without changing the scene. Process multiple files sequentially with a skip option.
+- Build the mini tool after shared source changes. Its asset library upload entry is labeled 「制作素材」. Verify the actual import and selection flow in the local Xiaohongshu simulator as well as the website.
+
 ## Editor Behavior
 
 The editor has switchable base and frame modes. Keep shared scene layers editable in both modes; frame mode also supports floating artwork, frame stickers, and artwork extending beyond the opening while remaining within the outside edge. For selected artwork crossing the opening, the red dashed guide marks only the overlap with the inner edge. Editing actions should participate in undo/redo and keyboard shortcuts. Paper base thickness is fixed at 1. The frame supports paper and resin; the base supports paper, acrylic, and resin.
