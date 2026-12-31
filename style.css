@@ -1367,3 +1367,23 @@ aside{display:flex;flex-direction:column;min-width:0}.panel{border-top:1px solid
 #crop-hint { margin: 8px 0; text-align: center; }
 #crop-dialog footer { margin-top: 12px; }
 #crop-apply { margin-left: auto; }
+
+.frame-openings, .frame-openings label {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: .875rem;
+  color: var(--quiet);
+}
+.frame-openings label {
+  gap: 6px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.frame-openings input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}

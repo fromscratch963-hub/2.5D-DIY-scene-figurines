@@ -6,10 +6,10 @@
 <meta name="description" content="用前后错落的图片，布置属于你的微缩场景。">
 <title>夹心饼干盒 · 2.5D 场景工坊</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="assets/coin-favicon.svg?v=2">
-<link rel="stylesheet" href="style.css?v=material-1">
+<link rel="stylesheet" href="style.css?v=open-frame-1">
 <script defer src="art.js?v=independent-base-shape"></script>
 <script defer src="gif.js?v=full-resolution"></script>
-<script defer src="app.js?v=material-1"></script>
+<script defer src="app.js?v=open-frame-1"></script>
 </head>
 <body>
 <header class="bar">
@@ -187,6 +187,11 @@
           <label for="frame-height">外框高度</label><input id="frame-height" type="range" min="220" max="560" value="512">
           <label for="frame-depth">进深</label><input id="frame-depth" type="range" min="30" max="260" value="144">
           <label for="frame-rim">边框粗细</label><input id="frame-rim" type="range" min="8" max="80" value="26">
+        </div>
+        <div class="frame-openings" role="group" aria-label="外框镂空">
+          <span>镂空</span>
+          <label><input type="checkbox" id="openSides">两侧</label>
+          <label><input type="checkbox" id="openTop">顶部</label>
         </div>
       </section>
     </div>

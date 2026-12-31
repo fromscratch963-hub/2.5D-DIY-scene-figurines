@@ -14,6 +14,35 @@ function roundedLoop(halfWidth, halfHeight, radius) {
     }));
 }
 
+function openFrameGeometry(bars) {
+  const positions = [];
+  const uv = [];
+  const geometry = new THREE.BufferGeometry();
+  for (const [left, top, right, bottom, front, back] of bars) {
+    const box = new THREE.BoxGeometry(right - left, bottom - top, back - front);
+    box.translate((left + right) / 2, -(top + bottom) / 2, -(front + back) / 2);
+    for (const { start, count, materialIndex } of box.groups) {
+      const face = materialIndex >= 4;
+      const horizontal = materialIndex === 2 || materialIndex === 3;
+      geometry.addGroup(positions.length / 3, count, face ? 0 : 1);
+      for (let i = start; i < start + count; i++) {
+        const index = box.index.getX(i);
+        const position = box.attributes.position;
+        const x = position.getX(index);
+        const y = position.getY(index);
+        const z = position.getZ(index);
+        positions.push(x, y, z);
+        uv.push((face || horizontal ? x : z) / textureUnits, (horizontal ? z : y) / textureUnits);
+      }
+    }
+    box.dispose();
+  }
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function frameGeometry({ width, height, depth, material }, rim) {
   const resin = material === "resin";
   const bevel = resin ? 8 : 1.1;
@@ -442,12 +471,12 @@ export function createSceneRenderer(context) {
   }
 
   return {
-    drawFrame(width, height, projection, frame, rim, layers, ray, drawBacking) {
+    drawFrame(width, height, projection, frame, rim, layers, ray, drawBacking, bars) {
       if (renderer.getContext().isContextLost()) return null;
-      const nextKey = [frame.width, frame.height, frame.depth, rim, frame.material].join("/");
+      const nextKey = [frame.width, frame.height, frame.depth, rim, frame.material, frame.openSides, frame.openTop].join("/");
       if (nextKey !== geometryKey) {
         mesh.geometry.dispose();
-        mesh.geometry = frameGeometry(frame, rim);
+        mesh.geometry = bars ? openFrameGeometry(bars) : frameGeometry(frame, rim);
         mesh.material = frame.material === "paper" ? paperMaterials : [resinMaterial, resinMaterial];
         geometryKey = nextKey;
       }

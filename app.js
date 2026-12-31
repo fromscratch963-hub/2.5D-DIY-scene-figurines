@@ -19,7 +19,7 @@ const views = {
   frame: { angled: { yaw: .18, pitch: .10 }, front: { yaw: 0, pitch: 0 }, min: -.5, max: .5 }
 };
 const frameColors = { paper: "#caac83", resin: "#ef6069" };
-const defaultFrame = { width: 288, height: 512, depth: 144, rim: 26, material: "paper", color: frameColors.paper };
+const defaultFrame = { width: 288, height: 512, depth: 144, rim: 26, openSides: false, openTop: false, material: "paper", color: frameColors.paper };
 let customFrameColors = { ...frameColors };
 let sceneRenderer;
 let sceneRendererLoad;
@@ -518,6 +518,69 @@ function face(target, points, start, end) {
   polygon(target, points, shade);
 }
 
+// The two thin end rims hold the remaining walls together. Coordinates use
+// editor axes (y down, z toward the back), in back-to-front drawing order.
+function frameBars() {
+  if (!frame.openSides && !frame.openTop) return null;
+  const { width, height, rim, depth } = frame;
+  const x = width / 2;
+  const y = height / 2;
+  const lip = Math.min(6, rim / 2, depth / 6);
+  const bars = [];
+  function section(front, back, end) {
+    if (end || !frame.openTop) bars.push([-x, -y, x, -y + rim, front, back]);
+    bars.push([-x, y - rim, x, y, front, back]);
+    if (end || !frame.openSides) {
+      const top = !end && frame.openTop ? -y : -y + rim;
+      bars.push([-x, top, -x + rim, y - rim, front, back]);
+      bars.push([x - rim, top, x, y - rim, front, back]);
+    }
+  }
+  section(depth - lip, depth, true);
+  section(lip, depth - lip, false);
+  section(0, lip, true);
+  return bars;
+}
+
+function projectedBar(camera, [left, top, right, bottom, front, back], z = back) {
+  const corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
+  return [front, Math.min(back, z)].map(depth => corners.map(([x, y]) => camera.point(x, y, depth)));
+}
+
+function signedArea2(a, b, c) {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+// Only the portion of each solid bar in front of this layer can hide it.
+// Use its projected silhouette for both painting and pointer hit testing.
+function barSilhouette(camera, bar, z) {
+  const [near, far] = projectedBar(camera, bar, z);
+  const points = near.concat(far).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  function chain(vertices) {
+    const result = [];
+    for (const point of vertices) {
+      while (result.length > 1 && signedArea2(result[result.length - 2], result[result.length - 1], point) <= 0) result.pop();
+      result.push(point);
+    }
+    result.pop();
+    return result;
+  }
+  const hull = chain(points).concat(chain(points.reverse()));
+  const path = new Path2D();
+  hull.forEach(([x, y], i) => i ? path.lineTo(x, y) : path.moveTo(x, y));
+  path.closePath();
+  return path;
+}
+
+function clipFrameBars(target, camera, bars, z) {
+  for (const bar of bars) {
+    if (bar[4] >= z) continue;
+    const path = barSilhouette(camera, bar, z);
+    path.rect(0, 0, target.canvas.width, target.canvas.height);
+    target.clip(path, "evenodd");
+  }
+}
+
 function drawFrame(target, width, height, camera, ray, flip, exporting, effectTime) {
   const { scale, point, matrix } = camera;
   const edgeX = frame.width / 2;
@@ -543,11 +606,12 @@ function drawFrame(target, width, height, camera, ray, flip, exporting, effectTi
     target.restore();
   }
 
+  const bars = frameBars();
   const frameLayers = projectedLayers();
   const backing = frameLayers.find(layer => layer.key.defaultBacking && layer.z === depth)?.pieces.find(piece =>
     piece.piece.fitOpening && piece.x <= -openingX && piece.y <= -openingY &&
     piece.x + piece.width >= openingX && piece.y + piece.height >= openingY);
-  if (backing) {
+  if (backing && !bars) {
     // Cover the closed opening under both the frame and the artwork. At steep
     // angles a rear-plane overlap alone cannot cover the front bevel's edge.
     const resin = frame.material === "resin";
@@ -569,8 +633,13 @@ function drawFrame(target, width, height, camera, ray, flip, exporting, effectTi
       backing.width + overlap * 2, backing.height + overlap * 2);
     target.restore();
   }
-  const image = sceneRenderer?.drawFrame(width, height, camera, frame, frame.rim, frameLayers, ray,
-    backing => target.drawImage(backing, 0, 0));
+  const image = sceneRenderer?.drawFrame(width, height, camera, frame, frame.rim, bars ? [] : frameLayers, ray,
+    backing => target.drawImage(backing, 0, 0), bars);
+  if (image && bars) {
+    target.drawImage(image, 0, 0);
+    drawFrameLayers(target, camera, frameLayers, mouth, ray, flip, effectTime, bars);
+    return;
+  }
   if (image) {
     if (frameLayers.some(layer => layer.pieces.length)) {
       drawFrameLayers(target, camera, frameLayers, mouth, ray, flip, effectTime);
@@ -618,6 +687,21 @@ function drawFrame(target, width, height, camera, ray, flip, exporting, effectTi
       polygon(target, points, reflection);
     }
   };
+
+  if (bars) {
+    for (const bar of bars) {
+      const [front, far] = projectedBar(camera, bar);
+      for (let i = 0; i < 4; i++) {
+        const next = (i + 1) % 4;
+        if (signedArea2(front[i], front[next], far[next]) >= 0) continue;
+        paintFrame([front[i], front[next], far[next], far[i]],
+          i === 0 ? finish.light : -finish.shadow, -.14, i, "outside");
+      }
+      paintFrame(front, finish.light * .35, -.08, 0, "front");
+    }
+    drawFrameLayers(target, camera, frameLayers, mouth, ray, flip, effectTime, bars);
+    return;
+  }
 
   const outerFace = (index, light, shade) => {
     const next = (index + 1) % 4;
@@ -773,7 +857,7 @@ function drawLitLayer(target, allLayers, index, scale, ray, flip) {
 }
 
 function drawFrameLayers(target, camera, frameLayers, mouth, ray, flip,
-  time = reducedMotion.matches ? 0 : performance.now() / 1000) {
+  time = reducedMotion.matches ? 0 : performance.now() / 1000, bars = null) {
   const openingW = frame.width - frame.rim * 2;
   const openingH = frame.height - frame.rim * 2;
   const loop = typeof time === "object" ? time : null;
@@ -786,6 +870,7 @@ function drawFrameLayers(target, camera, frameLayers, mouth, ray, flip,
     while (nextParticle < particles.length && particles[nextParticle].depth * frame.depth >= depth) {
       const particle = particles[nextParticle++];
       target.save();
+      if (bars) clipFrameBars(target, camera, bars, particle.depth * frame.depth);
       target.transform(...camera.matrix(particle.depth * frame.depth));
       target.beginPath();
       target.rect(-openingW / 2, -openingH / 2, openingW, openingH);
@@ -804,11 +889,14 @@ function drawFrameLayers(target, camera, frameLayers, mouth, ray, flip,
     }
   }
   target.save();
-  polygon(target, mouth);
-  target.clip();
+  if (!bars) {
+    polygon(target, mouth);
+    target.clip();
+  }
   for (let index = frameLayers.length - 1; index >= 0; index--) {
     drawParticlesBehind(frameLayers[index].z);
     target.save();
+    if (bars) clipFrameBars(target, camera, bars, frameLayers[index].z);
     target.transform(...camera.matrix(frameLayers[index].z));
     target.beginPath();
     target.rect(-openingW / 2, -openingH / 2, openingW, openingH);
@@ -835,7 +923,7 @@ function loadSceneRenderer() {
     return sceneRendererLoad;
   }
   if (!sceneRendererLoad) {
-    sceneRendererLoad = import("./frame-renderer.js?v=frame-rim").then(({ createSceneRenderer }) => {
+    sceneRendererLoad = import("./frame-renderer.js?v=open-frame-1").then(({ createSceneRenderer }) => {
       sceneRenderer = createSceneRenderer();
     }).catch(error => {
       notify("WebGL 不可用，正在使用兼容预览");
@@ -2188,17 +2276,20 @@ function insideFrameOpening({ x, y }) {
 
 function findPiece(position, camera) {
   const framed = mode === "frame";
+  const bars = framed && frameBars();
   if (framed) {
     const local = camera.local(position.x, position.y, 0);
     const sticker = stickerLayer.pieces.findLast(piece => imageHit(piece, local.x, local.y));
     if (sticker) return { piece: sticker, local, z: 0, layer: stickerLayer };
-    if (!insideFrameOpening(local)) return null;
+    if (!bars && !insideFrameOpening(local)) return null;
   }
   // Both scene modes paint the nearest layers last, and later pieces on top.
   for (const layer of visibleLayers()) {
     const z = layerDepth(layer);
     const local = camera.local(position.x, position.y, z);
     if (framed && !insideFrameOpening(local)) continue;
+    if (bars && bars.some(bar => bar[4] < z &&
+        ctx.isPointInPath(barSilhouette(camera, bar, z), position.x, position.y))) continue;
     const piece = visiblePieces(layer).findLast(item => imageHit(item, local.x, local.y));
     if (piece) return { piece, local, z, layer };
   }
@@ -2963,7 +3054,17 @@ function refreshFrameRatio() {
   button.setAttribute("aria-label", `切换为 ${ratio} 外框`);
 }
 
+const openingInputs = ["openSides", "openTop"];
+for (const key of openingInputs) {
+  $(key).onchange = event => {
+    remember();
+    frame[key] = event.target.checked;
+    render();
+  };
+}
+
 function refreshFrame() {
+  for (const key of openingInputs) $(key).checked = Boolean(frame[key]);
   refreshFrameRatio();
   $("frame-material").value = frame.material;
   $("frame-color").value = frame.color;
